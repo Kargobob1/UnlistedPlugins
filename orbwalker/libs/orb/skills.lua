@@ -3,9 +3,8 @@ local Skills = {}
 local FAST_MS, SLOW_MS, BAR_MS = 250, 1000, 3000
 local NOT_FIGHTING = { "townportal", "interact", "^move", "dodge", "sprint", "^walk", "swap", "resurrect" }
 
-local rows, on_bar, at, bar_at = {}, {}, -math.huge, -math.huge
+local rows, on_bar, bar_keys, at, bar_at = {}, {}, {}, -math.huge, -math.huge
 local worked, ignored = {}, {}
-local pressed = {}
 
 local function key_of(row) return row.skill_key or row.instance_id end
 
@@ -13,9 +12,15 @@ function Skills.refresh(now, fighting)
     if now - bar_at >= BAR_MS then
         local bar = core.skill_book.get_bar()
         if bar then
-            on_bar, bar_at = {}, now
+            on_bar, bar_keys, bar_at = {}, {}, now
             for place, slot in ipairs(bar) do
-                if not slot.empty and slot.instance_id then on_bar[slot.instance_id] = on_bar[slot.instance_id] or place end
+                if not slot.empty and slot.instance_id then
+                    on_bar[slot.instance_id] = on_bar[slot.instance_id] or place
+                    if slot.key then
+                        bar_keys[slot.instance_id] = bar_keys[slot.instance_id] or {}
+                        table.insert(bar_keys[slot.instance_id], { vk = slot.key, name = slot.key_name })
+                    end
+                end
             end
         end
     end
@@ -93,9 +98,31 @@ function Skills.is(id, kind)
     return row ~= nil and row.types ~= nil and table.find(row.types, kind) ~= nil
 end
 
-function Skills.instant(id, key) return Skills.is(id, "Invocation") and not pressed[key] end
+function Skills.instances(id, first)
+    local out = {}
+    local function add(key)
+        if key and not table.find(out, key) then out[#out + 1] = key end
+    end
+    for _, row in ipairs(rows[id] or {}) do
+        if on_bar[key_of(row)] or on_bar[row.instance_id] then add(key_of(row)) end
+    end
+    add(first)
+    for _, row in ipairs(rows[id] or {}) do add(key_of(row)) end
+    return out
+end
 
-function Skills.press(key) pressed[key] = true end
+function Skills.keys(id)
+    local out = {}
+    for _, row in ipairs(rows[id] or {}) do
+        local list = bar_keys[key_of(row)] or bar_keys[row.instance_id] or {}
+        for _, k in ipairs(list) do
+            local known = false
+            for _, have in ipairs(out) do known = known or have.vk == k.vk end
+            if not known then out[#out + 1] = k end
+        end
+    end
+    return out
+end
 
 function Skills.targets(id, kind)
     local row = Skills.pick(id)
@@ -143,7 +170,7 @@ function Skills.all()
 end
 
 function Skills.forget()
-    worked, ignored, pressed = {}, {}, {}
+    worked, ignored = {}, {}
     Skills.outdate()
 end
 

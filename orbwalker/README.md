@@ -47,6 +47,12 @@ until you press it again. Nothing to hold, nothing to click. "Only fight" does t
 
 A rotation can still contain a movement skill. If you want to use it yourself, leave it out of the rotation.
 
+## Spellslinger and other Invocations
+
+An Invocation counts as used only when one of its stored uses is really gone. If nothing goes off, ExOrb tries the other
+ways to use it and stays with the one that works. One of them is the key on your skill bar, so put the skill on a keyboard
+key, not on a mouse button and not on a combination like Ctrl+Q. The log says which way works.
+
 ## With Pinguu-Pilot's Map Bot or Story bot
 
 Open the tab **With Pinguu-Pilot** on ExOrb's page, choose what should play together with the bot and press

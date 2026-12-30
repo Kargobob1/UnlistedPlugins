@@ -1,6 +1,7 @@
 local Cast = require("orb.cast")
 local Files = require("orb.files")
 local Hands = require("orb.hands")
+local Invoke = require("orb.invoke")
 local Lease = require("orb.lease")
 local Pinguu = require("orb.pinguu")
 local Report = require("orb.report")
@@ -100,19 +101,26 @@ local function choose(file)
     Lease.open()
 end
 
-Cast.events.started = function(id, wait, early)
+Cast.events.started = function(id, wait, early, invoked)
     local now = core.get_update_time()
-    Report.skill(wait, early)
-    step_from = nil
+    local enemy = in_flight
+    if invoked then
+        enemy = invoked.enemy
+    else
+        Report.skill(wait, early)
+        step_from = nil
+    end
     if Cast.unattended then Setup.cast(true) end
     state.last = Skills.name(id)
-    Rotation.used(id, in_flight, now)
-    if in_flight then Targets.used(in_flight, now) end
+    Rotation.used(id, enemy, now)
+    if enemy then Targets.used(enemy, now) end
 end
 Cast.events.ignored = function(id, ignored)
     Report.ignored(Cast.note)
     if ignored then core.log("ExOrb: " .. tostring(Cast.note)) end
 end
+
+Invoke.taken = function(vk) return vk == s.fight_key:get() or vk == s.stand_key:get() or vk == s.auto_key:get() or vk == s.lock_key:get() end
 
 local function key_down(element, focused)
     local vk = element:get()
