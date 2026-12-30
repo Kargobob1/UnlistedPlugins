@@ -1,0 +1,145 @@
+local Skills = {}
+
+local FAST_MS, SLOW_MS, BAR_MS = 250, 1000, 3000
+local NOT_FIGHTING = { "townportal", "interact", "^move", "dodge", "sprint", "^walk", "swap", "resurrect" }
+
+local rows, on_bar, at, bar_at = {}, {}, -math.huge, -math.huge
+local worked, ignored = {}, {}
+
+local function key_of(row) return row.skill_key or row.instance_id end
+
+function Skills.refresh(now, fighting)
+    if now - bar_at >= BAR_MS then
+        local bar = core.skill_book.get_bar()
+        if bar then
+            on_bar, bar_at = {}, now
+            for place, slot in ipairs(bar) do
+                if not slot.empty and slot.instance_id then on_bar[slot.instance_id] = on_bar[slot.instance_id] or place end
+            end
+        end
+    end
+    if now - at < (fighting and FAST_MS or SLOW_MS) then return end
+    local list = core.skill_book.get_skills()
+    if not list then return end
+    rows, at = {}, now
+    for _, row in ipairs(list) do
+        if row.id and key_of(row) then
+            rows[row.id] = rows[row.id] or {}
+            table.insert(rows[row.id], row)
+        end
+    end
+end
+
+function Skills.outdate() at = -math.huge end
+
+function Skills.known() return next(rows) ~= nil end
+
+function Skills.set() return core.weapon_sets.get_active() end
+
+function Skills.pick(id, set)
+    set = set or Skills.set() or 0
+    local best, best_score = nil, -math.huge
+    for _, row in ipairs(rows[id] or {}) do
+        local key, score = key_of(row), 0
+        if worked[id .. "#" .. set] == key then score += 100 end
+        if ignored[key .. "#" .. set] then score -= 200 end
+        if set > 0 and key % 2 == (set == 1 and 0 or 1) then score += 40 end
+        if on_bar[key] or on_bar[row.instance_id] then score += 10 end
+        if row.weapon_ok ~= false then score += 5 end
+        if row.can_use ~= false then score += 2 end
+        if score > best_score then best, best_score = row, score end
+    end
+    return best, best and key_of(best)
+end
+
+function Skills.note(id, key, works)
+    local set = Skills.set() or 0
+    if works then
+        worked[id .. "#" .. set] = key
+        ignored[key .. "#" .. set] = nil
+    elseif worked[id .. "#" .. set] ~= key and #(rows[id] or {}) > 1 then
+        ignored[key .. "#" .. set] = true
+    end
+end
+
+function Skills.has(id) return rows[id] ~= nil end
+
+function Skills.name(id)
+    local list = rows[id]
+    return list and list[1].name or id
+end
+
+function Skills.uses(id, set)
+    local row = Skills.pick(id, set)
+    if not row then return 0 end
+    if row.uses_left ~= nil then return row.uses_left end
+    return (row.cooldown_ms or 0) <= 0 and 1 or 0
+end
+
+function Skills.ready(id, set, mana)
+    local row = Skills.pick(id, set)
+    if not row then return false, "not on this character" end
+    if row.uses_left ~= nil and row.uses_left <= 0 or row.uses_left == nil and (row.cooldown_ms or 0) > 0 then return false, "on cooldown" end
+    if mana and row.cost and (row.cost.mana or 0) > mana then return false, "not enough mana" end
+    if row.can_use == false and (not set or set == Skills.set()) then return false, row.reason or "cannot be used" end
+    return true
+end
+
+function Skills.spent(id, before) return Skills.uses(id) < before end
+
+function Skills.is(id, kind)
+    local row = Skills.pick(id)
+    return row ~= nil and row.types ~= nil and table.find(row.types, kind) ~= nil
+end
+
+function Skills.targets(id, kind)
+    local row = Skills.pick(id)
+    return row ~= nil and row.target_types ~= nil and table.find(row.target_types, kind) ~= nil
+end
+
+local function fights(id)
+    local low = id:lower()
+    for _, word in ipairs(NOT_FIGHTING) do
+        if low:find(word) then return false end
+    end
+    return true
+end
+
+function Skills.bar()
+    local out, seen = {}, {}
+    for id, list in pairs(rows) do
+        for _, row in ipairs(list) do
+            local place = on_bar[key_of(row)] or on_bar[row.instance_id]
+            if place and fights(id) and not (seen[id] and seen[id].place <= place) then
+                local is = {}
+                for _, kind in ipairs(row.types or {}) do is[kind] = true end
+                local entry = seen[id] or {}
+                entry.id, entry.name, entry.is, entry.place = id, row.name or id, is, place
+                entry.corpse = table.find(row.target_types or {}, "CORPSE") ~= nil
+                if not seen[id] then
+                    seen[id] = entry
+                    out[#out + 1] = entry
+                end
+            end
+        end
+    end
+    table.sort(out, function(a, b) return a.place < b.place end)
+    return out
+end
+
+function Skills.all()
+    local out = {}
+    for id, list in pairs(rows) do
+        local name = list[1].name
+        if name and name:find("%w") and name:sub(1, 1) ~= "[" and fights(id) then out[#out + 1] = { id = id, name = name } end
+    end
+    table.sort(out, function(a, b) return a.name == b.name and a.id < b.id or a.name < b.name end)
+    return out
+end
+
+function Skills.forget()
+    worked, ignored = {}, {}
+    Skills.outdate()
+end
+
+return Skills

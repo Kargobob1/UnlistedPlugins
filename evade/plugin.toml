@@ -1,0 +1,10 @@
+id = "evade"
+name = "ExEvade"
+version = "1.0.0"
+author = "Kargobob1"
+description = "Walks or rolls your character out of attacks, by hand or together with a bot. You decide what it dodges."
+icon = "shield"
+entry = "main.lua"
+sdk = "8"
+default_enabled = false
+tick_ms = 33

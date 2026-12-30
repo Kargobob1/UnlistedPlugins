@@ -1,0 +1,10 @@
+id = "deathrecap"
+name = "Death Recap"
+version = "1.0.0"
+author = "Kargobob1"
+description = "Shows what killed you the moment you die: the likely killer, your last seconds as a graph, and what would have helped. Keeps a history and finds the map mods that kill you most."
+icon = "skull"
+entry = "main.lua"
+sdk = "25"
+default_enabled = true
+tick_ms = 100

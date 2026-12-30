@@ -1,0 +1,16 @@
+/*
+!/.gitignore
+!/.gitattributes
+!/README.md
+!/deathrecap/
+!/evade/
+!/orbwalker/
+!/stash-cleanup/
+
+settings/
+__pycache__/
+*.bak
+*.log
+*.tmp
+*.exe
+.env
