@@ -164,8 +164,9 @@ local function strike(me, vitals, enemy, by_itself, now, in_ms)
         if ok and (item.on == "enemy" or item.on == "ground") and enemy.gap > item.range then ok, reason = false, "out of range" end
         if ok then
             in_flight = enemy
-            if Cast.use(item, enemy, me, now, in_ms) then
-                Walk.pause()
+            local sent, instant = Cast.use(item, enemy, me, now, in_ms)
+            if sent then
+                if not instant then Walk.pause() end
                 return true
             end
             reason = Cast.note

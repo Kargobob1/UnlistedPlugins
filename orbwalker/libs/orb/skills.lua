@@ -5,6 +5,7 @@ local NOT_FIGHTING = { "townportal", "interact", "^move", "dodge", "sprint", "^w
 
 local rows, on_bar, at, bar_at = {}, {}, -math.huge, -math.huge
 local worked, ignored = {}, {}
+local pressed = {}
 
 local function key_of(row) return row.skill_key or row.instance_id end
 
@@ -92,6 +93,10 @@ function Skills.is(id, kind)
     return row ~= nil and row.types ~= nil and table.find(row.types, kind) ~= nil
 end
 
+function Skills.instant(id, key) return Skills.is(id, "Invocation") and not pressed[key] end
+
+function Skills.press(key) pressed[key] = true end
+
 function Skills.targets(id, kind)
     local row = Skills.pick(id)
     return row ~= nil and row.target_types ~= nil and table.find(row.target_types, kind) ~= nil
@@ -138,7 +143,7 @@ function Skills.all()
 end
 
 function Skills.forget()
-    worked, ignored = {}, {}
+    worked, ignored, pressed = {}, {}, {}
     Skills.outdate()
 end
 

@@ -8,6 +8,7 @@ local ANSWER_MS = 1500
 local START_MS = 600
 local LOCAL_START_MS = 150
 local LOST_MS, LOST_SELF_MS = 400, 5000
+local INSTANT_MS = 250
 local SWAP_MS, SWAP_BAN_MS = 1500, 3000
 local AIM_MS = 120
 local LONGEST_MS = 2000
@@ -47,6 +48,11 @@ local function started(action, now)
     waiting = nil
     Skills.note(w.id, w.key, true)
     Skills.outdate()
+    if w.quick then
+        if not w.instant then release(w.key) end
+        lost[w.id] = now + INSTANT_MS
+        return Cast.events.started(w.id, now - w.at, nil)
+    end
     if w.early then
         early.good += 1
         Cast.ended_at = now
@@ -72,8 +78,13 @@ end
 local function failed(why, now, was_ignored)
     local w = waiting
     waiting = nil
-    release(w.key)
     Cast.note = Skills.name(w.id) .. ": " .. why
+    if w.instant then
+        if why:find("instant", 1, true) then Skills.press(w.key) end
+        lost[w.id] = now + LOST_MS
+        return Cast.events.ignored(w.id, false)
+    end
+    release(w.key)
     if w.early then return early_lost() end
     if was_ignored then
         Skills.note(w.id, w.key, false)
@@ -89,7 +100,7 @@ local function follow_waiting(action, busy, now)
         local receipt, why = core.combat.poll_action(w.ticket)
         if receipt then
             w.ticket = nil
-            if receipt.started == true or receipt.path == "instant" then return started(action, now) end
+            if w.quick or receipt.started == true or receipt.path == "instant" then return started(action, now) end
             w.till = w.early and w.early + EARLY_LATE_MS or now + (receipt.mode == "lockstep" and START_MS or LOCAL_START_MS)
         elseif why ~= "pending" then
             failed(tostring(why), now, false)
@@ -232,7 +243,9 @@ local function swap_to(set, now)
 end
 
 function Cast.use(item, target, me, now, in_ms)
-    if in_ms then
+    local row, key = Skills.pick(item.id, item.set)
+    local instant = Skills.instant(item.id, key)
+    if in_ms and not instant then
         local before = swing or Cast.last
         if before then before.tried = true end
     end
@@ -240,7 +253,6 @@ function Cast.use(item, target, me, now, in_ms)
         if in_ms then return false end
         return swap_to(item.set, now)
     end
-    local row, key = Skills.pick(item.id, item.set)
     if not row then return false end
     local aim = aim_for(item, target, me)
     if not aim then return false end
@@ -251,23 +263,27 @@ function Cast.use(item, target, me, now, in_ms)
     local ctx, why = context()
     local answer = nil
     if ctx then
-        local ok, a, b = pcall(core.combat.use_skill, key, aim, ctx, { flags = FLAGS })
+        local ok, a, b = pcall(core.combat.use_skill, key, aim, ctx, instant and { path = "instant" } or { flags = FLAGS })
         if ok then answer, why = a, b else why = a end
+        if instant and not answer then
+            if tostring(why):find("instant", 1, true) then Skills.press(key) end
+            lost[item.id] = now + LOST_MS
+        end
     end
     if not answer then
         Cast.note = Skills.name(item.id) .. ": " .. tostring(why)
-        if in_ms then early_lost() end
+        if in_ms and not instant then early_lost() end
         return false
     end
     Cast.note = nil
     Cast.last_at = now
-    waiting = { id = item.id, key = key, ticket = answer.ticket, seq = seq, at = now, till = now + START_MS, uses = Skills.uses(item.id), hold = item.hold, self = item.on == "me", early = in_ms and now + in_ms or nil }
-    return true
+    waiting = { id = item.id, key = key, ticket = answer.ticket, seq = seq, at = now, till = now + START_MS, uses = Skills.uses(item.id), hold = item.hold, self = item.on == "me", early = not instant and in_ms and now + in_ms or nil, instant = instant, quick = Skills.is(item.id, "Invocation") }
+    return true, instant
 end
 
 function Cast.reset()
     Cast.let_go()
-    if waiting then release(waiting.key) end
+    if waiting and not waiting.instant then release(waiting.key) end
     waiting, swing, swap, Cast.last = nil, nil, nil, nil
     lost, swap_banned = {}, {}
     Cast.foreign, Cast.note = nil, nil
