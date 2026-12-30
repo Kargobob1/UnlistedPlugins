@@ -4,6 +4,7 @@ local Skills = require("orb.skills")
 local Cast = {}
 
 local FLAGS = 0x0441
+local WALKING_FLAGS = 0x0440
 local ANSWER_MS = 1500
 local START_MS = 600
 local LOCAL_START_MS = 150
@@ -25,6 +26,7 @@ Cast.last_at = -math.huge
 Cast.ended_at = -math.huge
 Cast.last = nil
 Cast.moving = false
+Cast.on_foot = false
 Cast.note = nil
 Cast.events = {}
 
@@ -34,6 +36,11 @@ end
 
 local function walking(action)
     return action.moving == true or tostring(action.action or ""):lower():find("move", 1, true) ~= nil
+end
+
+local function casts(action)
+    local id = action.skill and action.skill.active_skill_id
+    return id ~= nil and not tostring(id):lower():find("^move") and not tostring(action.action or ""):lower():find("move", 1, true)
 end
 
 local function is_skill(action, id, key)
@@ -170,7 +177,7 @@ function Cast.update(me, aim, now)
     if not action then return "busy" end
     seq = action.sequence
     Cast.moving = walking(action)
-    local busy = action.busy == true and not Cast.moving
+    local busy = action.busy == true and (not Cast.moving or Cast.on_foot and casts(action))
     Cast.foreign = nil
     if waiting then
         follow_waiting(action, busy, now)
@@ -263,7 +270,8 @@ function Cast.use(item, target, me, now, in_ms)
     local ctx, why = context()
     local answer = nil
     if ctx then
-        local ok, a, b = pcall(core.combat.use_skill, key, aim, ctx, instant and { path = "instant" } or { flags = FLAGS })
+        local flags = Cast.on_foot and Skills.is(item.id, "UsableWhileMoving") and WALKING_FLAGS or FLAGS
+        local ok, a, b = pcall(core.combat.use_skill, key, aim, ctx, instant and { path = "instant" } or { flags = flags })
         if ok then answer, why = a, b else why = a end
         if instant and not answer then
             if tostring(why):find("instant", 1, true) then Skills.press(key) end

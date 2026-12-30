@@ -36,6 +36,11 @@ function Pinguu.runs(now)
     return runs
 end
 
+function Pinguu.idle(now)
+    if not id then return true end
+    return not Pinguu.runs(now) and tostring(setting("bot_status", "")):find("running=false", 1, true) ~= nil
+end
+
 function Pinguu.combos() return id ~= nil and setting("use_combos", false) == true end
 
 local function pool(p) return p and p.max and p.max > 0 and p.current / p.max * 100 or 100 end

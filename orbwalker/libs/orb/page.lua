@@ -71,7 +71,7 @@ end
 local function without_key(ctx)
     kit.card("Without a key", function()
         Look.switch("follow", "Together with Pinguu's bot", "With its Map Bot or Story bot", ctx.follow, ctx.set_follow)
-        Look.switch("auto", "Always", "Fights whatever comes into reach", ctx.auto, ctx.set_auto)
+        Look.switch("auto", "Always", "You walk and loot, it fights", ctx.auto, ctx.set_auto)
     end)
 end
 
@@ -87,7 +87,7 @@ local function fight(ctx, now)
                 Look.key("fight_key", "Walk and fight", "Hold it", s.fight_key:get(), element(s.fight_key))
                 Look.key("stand_key", "Only fight", "Hold it, you walk yourself", s.stand_key:get(), element(s.stand_key))
                 Look.key("lock_key", "Lock an enemy", "The one at the cursor comes first", s.lock_key:get(), element(s.lock_key))
-                Look.key("auto_key", "\"Always\" on and off", nil, s.auto_key:get(), element(s.auto_key))
+                Look.key("auto_key", "\"Always\" on and off", "One press, nothing to hold", s.auto_key:get(), element(s.auto_key))
             end)
             kit.card("On your screen", function()
                 Look.switch("hud", "Small panel", "Rotation, enemy and last skill", s.hud:get(), element(s.hud))

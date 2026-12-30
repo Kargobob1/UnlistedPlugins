@@ -1,6 +1,6 @@
 id = "orbwalker"
 name = "ExOrb"
-version = "1.4.1"
+version = "1.5.0"
 author = "Kargobob1"
 description = "Orbwalker that fights with rotations written in Lua. Drop a rotation file into its folder, pick it, done. By hand or together with Pinguu-Pilot's bots."
 icon = "swords"

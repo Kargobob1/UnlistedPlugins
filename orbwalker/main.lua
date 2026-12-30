@@ -1,5 +1,6 @@
 local Cast = require("orb.cast")
 local Files = require("orb.files")
+local Hands = require("orb.hands")
 local Lease = require("orb.lease")
 local Pinguu = require("orb.pinguu")
 local Report = require("orb.report")
@@ -130,6 +131,7 @@ end
 local function stop(status, keep_walking)
     if state.who then
         Cast.reset()
+        Hands.reset()
         state.who = nil
     end
     if not keep_walking then Walk.stop() end
@@ -183,7 +185,7 @@ local function look(me, now)
     state.target = current and { name = current.entity:get_name() or "Enemy", life = current.health_percent, rarity = current.rarity } or nil
 end
 
-local function fight(me, by_itself, steps, now)
+local function fight(me, by_itself, steps, click, now)
     local vitals = me:get_vitals()
     if now - looked_at >= LOOK_MS then look(me, now) end
     local aim = current and current.entity:get_world_position() or nil
@@ -199,7 +201,7 @@ local function fight(me, by_itself, steps, now)
         if doing == "busy" or danger or drink then Lease.open() else Lease.hold() end
         state.status = doing == "busy" and "Waiting for " .. (Cast.foreign and Skills.name(Cast.foreign) or "the character") or doing == "swapping" and "Swapping weapons" or "Casting"
         local lead = s.early:get() and not by_itself and doing == "casting" and (not steps or s.step:get() == 0) and Cast.lead() or 0
-        local left = lead > 0 and Cast.time_left(s.windup:get(), now)
+        local left = lead > 0 and not click and Cast.time_left(s.windup:get(), now)
         if left and left <= lead then
             look(me, now)
             if current and strike(me, vitals, current, by_itself, now, left) then return true end
@@ -211,6 +213,11 @@ local function fight(me, by_itself, steps, now)
     if not current then
         Lease.open()
         state.status = "No enemy in reach"
+        return false
+    end
+    if click then
+        Lease.open()
+        state.status = "Your click goes first"
         return false
     end
     if drink then
@@ -322,7 +329,12 @@ function on_tick(stage)
     if state.who and state.who ~= who then Cast.reset() end
     state.who = who
     Cast.unattended = who == "auto"
-    local stay = fight(me, who == "auto", point ~= nil, now)
+    local driven = who == "auto" and not Pinguu.idle(now)
+    local yours = not driven and not walk
+    Cast.on_foot = yours and Hands.wasd(now)
+    local own = s.stand_key:get() == 1 or s.auto_key:get() == 1
+    local click = yours and not own and not input.ui_pointer and Hands.busy(me:get_position(), now)
+    local stay = fight(me, driven, point ~= nil, click, now)
     if point and not stay then
         if state.status == "No enemy in reach" then state.status = "Walking to the cursor" end
         Walk.go(point, Cast.moving, now)

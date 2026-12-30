@@ -36,6 +36,17 @@ The tab "Walking" shows how the time between two skills is spent, with your own 
 **Lock an enemy:** set a key for it on the tab "Fight". The enemy at the cursor gets a ring and comes first whenever it is
 in reach, until it dies or you press the key again. While it is out of reach the others are fought.
 
+## Hands free: you move, it casts
+
+Set a key for **"Always" on and off** on the tab "Fight". One press and ExOrb uses your rotation on everything in reach
+until you press it again. Nothing to hold, nothing to click. "Only fight" does the same while you hold it.
+
+- It never walks and never follows an enemy. Walking, dodging, Blink and looting stay with you.
+- With WASD movement you keep walking while it casts skills the game allows on the move.
+- A left click goes first: it waits until you have picked the item up or opened the chest.
+
+A rotation can still contain a movement skill. If you want to use it yourself, leave it out of the rotation.
+
 ## With Pinguu-Pilot's Map Bot or Story bot
 
 Open the tab **With Pinguu-Pilot** on ExOrb's page, choose what should play together with the bot and press
