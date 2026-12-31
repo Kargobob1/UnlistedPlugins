@@ -3,6 +3,7 @@ local Targets = {}
 local RANK = { normal = 1, magic = 2, rare = 3, unique = 4 }
 local KEEP = 500
 local SIGHT_CHECKS = 8
+local ROWS, ROWS_FAR, WIDE = 40, 70, 50
 local TRY_CASTS, TRY_MS, SKIP_MS = 6, 8000, 20000
 
 local current = nil
@@ -37,7 +38,7 @@ end
 
 function Targets.pick(me, range, mode, now)
     local from = me:get_position()
-    local rows = from and core.combat.get_threats({ range = range + 25, limit = 40 })
+    local rows = from and core.combat.get_threats({ range = range + 25, limit = range > WIDE and ROWS_FAR or ROWS })
     if not rows then
         current, seen, around = nil, {}, {}
         return nil
@@ -65,14 +66,29 @@ function Targets.pick(me, range, mode, now)
         end
     end
     table.sort(list, function(a, b) return a.score > b.score end)
-    for i = 1, math.min(#list, SIGHT_CHECKS) do
-        local row = list[i].row
-        if in_sight(from, row) then
-            current = row.id
-            local t = tries[row.id]
-            if t and row.health_percent and row.health_percent < t.life then tries[row.id] = nil end
-            return row
+    local blocked = {}
+    local function first_in_sight()
+        local checks = 0
+        for _, item in ipairs(list) do
+            local row = item.row
+            if not blocked[row.id] then
+                if in_sight(from, row) then return row end
+                blocked[row.id] = true
+                checks += 1
+                if checks >= SIGHT_CHECKS then return nil end
+            end
         end
+    end
+    local row = first_in_sight()
+    if not row and #list > SIGHT_CHECKS then
+        table.sort(list, function(a, b) return a.row.distance < b.row.distance end)
+        row = first_in_sight()
+    end
+    if row then
+        current = row.id
+        local t = tries[row.id]
+        if t and row.health_percent and row.health_percent < t.life then tries[row.id] = nil end
+        return row
     end
     current = nil
     return nil

@@ -38,6 +38,8 @@ local s = {
         tooltip = "Set the same number here and there. Closer than this the character stands and fights, farther away Pinguu may walk closer between two skills. 0 = Pinguu keeps the distance" },
     dodge = ui.checkbox{ id = "dodge", label = "Let Pinguu dodge first", panel = P_FIGHT, default = true,
         tooltip = "While the character stands in a dangerous spot no new skill is started, so Pinguu can roll out of it" },
+    far = ui.slider_int{ id = "far", label = "Range of the skills on your bar (cells)", panel = P_FIGHT, default = 45, min = 10, max = 120,
+        tooltip = "For rotations that use the whole skill bar. Melee skills keep their own range. Lower it if the character walks to enemies by itself" },
     hud = ui.checkbox{ id = "hud", label = "Show the small panel", panel = P_FIGHT, default = true },
 }
 
@@ -101,6 +103,7 @@ local function choose(file)
     Lease.open()
 end
 
+Cast.events.pause = Report.pause
 Cast.events.started = function(id, wait, early, invoked)
     local now = core.get_update_time()
     local enemy = in_flight
@@ -119,6 +122,8 @@ Cast.events.ignored = function(id, ignored)
     Report.ignored(Cast.note)
     if ignored then core.log("ExOrb: " .. tostring(Cast.note)) end
 end
+
+Rotation.far = function() return s.far:get() end
 
 Ways.taken = function(vk) return vk == s.fight_key:get() or vk == s.stand_key:get() or vk == s.auto_key:get() or vk == s.lock_key:get() end
 
@@ -309,7 +314,9 @@ function on_tick(stage)
 
     local walk = key_down(s.fight_key, focused)
     local hand = walk or key_down(s.stand_key, focused)
-    if hand then Report.tick(now) else Report.done() end
+    if hand then Report.tick(now, "held")
+    elseif auto and not runs and not in_safe_area() then Report.tick(now, "always on")
+    else Report.done() end
     if not current and (not hand or #Files.list() == 0) then Files.poll(now) end
     Skills.refresh(now, hand or bot and current ~= nil)
     if not hand and not bot then return stop(follow and "Waits for Pinguu's bot" or "Waits for your key") end
@@ -357,6 +364,7 @@ function on_tick(stage)
 end
 
 function on_area_change()
+    Report.done()
     safe_area = nil
     Cast.reset()
     Walk.stop()
@@ -393,6 +401,8 @@ function on_render()
     if state.target then panel:meter(state.target.name, (state.target.life or 100) / 100) end
     panel:value("Now", state.status, { color = theme.muted })
     if state.last then panel:value("Last skill", state.last) end
+    local pause = Report.recent()
+    if pause then panel:value("Pause between skills", string.format("%d ms%s", pause.ms, pause.length and string.format(" (skill %d ms)", pause.length) or "")) end
     local lame = Ways.hopeless()
     if #lame > 0 then panel:value("Does not go off", table.concat(lame, ", "), { color = theme.error }) end
     if Rotation.error then panel:text(Rotation.error, { color = theme.error }) end

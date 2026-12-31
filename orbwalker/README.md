@@ -48,6 +48,16 @@ until you press it again. Nothing to hold, nothing to click. "Only fight" does t
 
 A rotation can still contain a movement skill. If you want to use it yourself, leave it out of the rotation.
 
+**Speed:** there is nothing to set. ExOrb measures how long each skill really takes, also when buffs change it, and sends the
+next one so that it arrives when the last one ends. The small panel shows the "Pause between skills". Keep "Send the next
+skill early" on the tab "Walking" switched on.
+
+## Range
+
+Rotations that use your whole skill bar, like "My skill bar", cast at enemies up to 45 cells away, about half a screen. Move
+the slider "Range" on the tab "Fight" to change that, up to 120. Melee skills keep their own range. Lower it again if the
+character starts to walk to enemies by itself. Rotations that name their skills set a `range` for each one in the file.
+
 ## Skills that do not go off
 
 The game takes some skills only on an enemy, some only on the ground and some only with their key. ExOrb checks whether a
@@ -132,7 +142,7 @@ nil. Cooldown, mana, range and line of sight are checked for you. The ids are on
 | `set` | `1` or `2`: swap to this weapon set first |
 | `hold` | seconds to hold a channelled skill (1.5 if left out); it follows the enemy |
 
-`skills = "bar"` allows every skill on the skill bar. `me.bar()` then lists them.
+`skills = "bar"` allows every skill on the skill bar, with the range from the tab "Fight". `me.bar()` then lists them.
 
 | `me` | |
 |---|---|

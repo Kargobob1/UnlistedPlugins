@@ -20,8 +20,10 @@ local LONGEST_MS = 2000
 local CHANNEL_S = 1.5
 local PATIENCE, PATIENCE_SELF = 3, 1
 local PASSING = { "^queue", "^stale", "^actor", "^not_focused", "^overlay", "^ui_", "^paused", "^rate_limited", "^loading", "^not_in_game", "^no answer", "^cut_lock", "^must_sprint", "^read_failed" }
+local TICK_MS = 33
 local EARLY_MAX_MS, EARLY_LATE_MS = 250, 350
-local EARLIER_MS, LATER_MS, GAIN_MS, LOOKS = 16, 40, 6, 4
+local EARLIER_MS, LATER_MS, GAIN_MS, LOOKS = TICK_MS, 40, 6, 4
+local EARLY_REST_MS = 60000
 local AFTER_MS = 100
 local EARLY_TRIES, EARLY_WORTH = 3, 4
 
@@ -29,8 +31,9 @@ local waiting, swing, holding, swap = nil, nil, nil, nil
 local lost, swap_banned = {}, {}
 local misses = {}
 local seq = nil
+local lengths = {}
 local trip = nil
-local early = { good = 0, bad = 0, off = false, more = 0, most = 120, sum = 0, n = 0, best = nil }
+local early = { good = 0, bad = 0, off = false, more = 0, most = 120, sum = 0, n = 0, best = nil, rest = EARLY_REST_MS }
 
 Cast.last_at = -math.huge
 Cast.ended_at = -math.huge
@@ -73,6 +76,25 @@ local function passing(why)
     return false
 end
 
+local function learn_length(now)
+    local h = lengths[swing.id] or {}
+    lengths[swing.id] = h
+    local full = (swing.over or now) - swing.at
+    local hit = (swing.released_at or swing.over or now) - swing.at
+    h.full = h.full and math.abs(full - h.full) <= TICK_MS and math.min(full, h.full) or full
+    h.hit = h.hit and math.abs(hit - h.hit) <= TICK_MS and math.max(hit, h.hit) or hit
+end
+
+local function over_at(ends)
+    local h = lengths[swing.id]
+    return math.min(ends or math.huge, h and swing.at + h.full + TICK_MS or math.huge)
+end
+
+local function length_of(action)
+    local skill = action and action.skill or {}
+    return math.max(tonumber(skill.attack_time_ms) or 0, tonumber(skill.cast_time_ms) or 0)
+end
+
 local function sooner(pause)
     if early.settled then return end
     early.sum, early.n = early.sum + pause, early.n + 1
@@ -95,6 +117,8 @@ local function started(action, now)
     misses[w.id] = nil
     for _, m in pairs(misses) do m.others = true end
     Skills.outdate()
+    if swing and not w.disturbed then learn_length(now) end
+    Cast.events.pause(now - (swing and (swing.over or now) or Cast.ended_at), Cast.length(w.id))
     if w.early then
         early.good += 1
         sooner(now - w.early)
@@ -102,7 +126,7 @@ local function started(action, now)
     else
         trip = trip and trip * 0.7 + (now - w.at) * 0.3 or now - w.at
     end
-    swing = { id = w.id, key = w.key, seq = action and action.sequence, at = now, me = w.self }
+    swing = { id = w.id, key = w.key, seq = action and action.sequence, at = now, me = w.self, ms = length_of(action) }
     if w.hold then
         holding = { id = w.id, key = w.key, vk = w.vk, till = now + w.hold * 1000, aim_at = now }
     else
@@ -116,8 +140,9 @@ local function early_lost()
     early.more = math.max(0, early.more - LATER_MS)
     early.most, early.settled = early.more, true
     if early.off or early.bad < EARLY_TRIES or early.good >= early.bad * EARLY_WORTH then return end
-    early.off = true
-    core.log("ExOrb: the server does not take skills early, so it waits for the end of each one")
+    if early.rest == EARLY_REST_MS then core.log("ExOrb: the server does not take skills early, so it waits for the end of each one") end
+    early.off, early.again_at = true, core.get_update_time() + early.rest
+    early.rest *= 2
 end
 
 local function failed(why, now, was_ignored)
@@ -223,28 +248,37 @@ end
 local function note_release(me, action, now)
     if swing.released_at or action.released ~= true then return end
     swing.released_at = now
-    local skill = action.skill or {}
-    local ms = math.max(tonumber(skill.attack_time_ms) or 0, tonumber(skill.cast_time_ms) or 0)
+    local ms = length_of(action)
     local ends = ms > 0 and swing.at + ms or nil
     local p = me:get_action_progress()
     if p and p.active and p.remaining_s then ends = math.min(ends or math.huge, now + p.remaining_s * 1000) end
-    if ends then swing.ready_at = math.clamp(ends, now, swing.at + LONGEST_MS) end
+    ends = over_at(ends)
+    if ends < math.huge then swing.ready_at = math.clamp(ends, now, swing.at + LONGEST_MS) end
 end
+
+function Cast.length(id) return lengths[id] and lengths[id].full or nil end
 
 function Cast.may_walk(extra, now)
     return swing ~= nil and holding == nil and swing.released_at ~= nil and now - swing.released_at >= extra
 end
 
 function Cast.lead()
+    if early.off and core.get_update_time() >= early.again_at then early.off, early.good, early.bad = false, 0, 0 end
     if early.off or not trip then return 0 end
-    return math.clamp(trip - 33 + early.more, 0, EARLY_MAX_MS)
+    return math.clamp(trip - TICK_MS + early.more, 0, EARLY_MAX_MS)
 end
 
 function Cast.early_counts() return early.good, early.bad end
 
 function Cast.time_left(extra, now)
-    if not Cast.may_walk(extra, now) or not swing.ready_at or swing.tried then return nil end
-    return math.max(0, swing.ready_at - now)
+    if not swing or holding or swing.tried then return nil end
+    if swing.released_at then
+        if not Cast.may_walk(extra, now) or not swing.ready_at then return nil end
+        return math.max(0, swing.ready_at - now)
+    end
+    local h = lengths[swing.id]
+    if extra > 0 or not h or not trip or now + trip - TICK_MS + math.min(early.more, TICK_MS) < swing.at + h.hit then return nil end
+    return math.max(0, over_at(swing.ms > 0 and swing.at + swing.ms or nil) - now)
 end
 
 function Cast.update(me, aim, now)
@@ -256,6 +290,7 @@ function Cast.update(me, aim, now)
     Cast.foreign = nil
     Invoke.update(me, now)
     if waiting then
+        if swing and busy and action.sequence == swing.seq then note_release(me, action, now) elseif swing then swing.over = swing.over or now end
         follow_waiting(action, busy, now)
         if waiting then return "waiting" end
     end
@@ -266,6 +301,7 @@ function Cast.update(me, aim, now)
             return "casting"
         end
         Cast.let_go()
+        if not busy and (not Cast.moving or Cast.on_foot) and action.stunned ~= true then learn_length(now) end
         local ready_at = Cast.moving and swing.ready_at or now
         Cast.last = { me = swing.me, full = math.max(ready_at, now) - swing.at, ready_at = ready_at }
         swing, Cast.ended_at = nil, now

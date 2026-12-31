@@ -9,7 +9,7 @@ local SAMPLE_MS = 4000
 local LOG_LENGTH = 40
 local BLOCK, TESTS, TEST_AGAIN = 3, 3, 5
 local ERROR_PAUSE_MS = 1000
-local MELEE_RANGE, FAR_RANGE = 14, 45
+local MELEE_RANGE = 14
 
 local entry = nil
 local fights = {}
@@ -19,6 +19,7 @@ local last_sent, free_at = -math.huge, nil
 local paused_until = -math.huge
 
 Rotation.error = nil
+Rotation.far = nil
 
 function Rotation.choose(e)
     if entry and e and entry.file == e.file and entry.version == e.version then
@@ -49,7 +50,7 @@ function Rotation.items()
     for _, skill in ipairs(Skills.bar()) do
         local on_me = Skills.targets(skill.id, "ANYWHERE_SELF_TARGET") and not skill.is.CrossbowAmmoSkill
         local hold = skill.is.Channel and 1.5 or nil
-        out[skill.id] = { id = skill.id, on = on_me and "me" or "enemy", range = skill.is.Melee and MELEE_RANGE or FAR_RANGE, hold = hold }
+        out[skill.id] = { id = skill.id, on = on_me and "me" or "enemy", range = skill.is.Melee and MELEE_RANGE or Rotation.far(), hold = hold }
     end
     return out
 end

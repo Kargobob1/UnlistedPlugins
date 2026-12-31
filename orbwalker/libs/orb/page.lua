@@ -61,6 +61,11 @@ local function rotation(ctx)
             if changed and files[to] then ctx.choose(files[to].file) end
         end, { detail = def and def.author and "By " .. def.author or nil })
         Look.choice("target", "Enemy to hit first", nil, ctx.s.target:get(), element(ctx.s.target), FIRST)
+        if def and def.skills == "bar" then
+            Look.number("far", "Range", "How far your skills reach", ctx.s.far:get(), element(ctx.s.far), { min = 10, max = 120, step = 5, unit = "cells" })
+        elseif def then
+            kit.text("This rotation sets the range of each skill itself.", { muted = true })
+        end
         if def and def.about then kit.text(def.about, { muted = true }) end
         local missing = def and Rotation.missing() or {}
         if #missing > 0 then kit.callout("warning", table.concat(missing, ", "), { title = "Your character does not have" }) end
