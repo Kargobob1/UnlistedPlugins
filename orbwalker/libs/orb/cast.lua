@@ -76,6 +76,7 @@ end
 
 local function same_use(action, mark)
     if not mark then return false end
+    if action.sequence ~= nil and action.sequence == mark.seq and action.action_start_token == mark.token then return true end
     if action.last_action_ms == nil or mark.ms == nil then
         if action.action_start_token ~= nil and mark.token ~= nil then return action.action_start_token == mark.token and action.sequence == mark.seq end
         return action.sequence == mark.seq
@@ -105,6 +106,7 @@ local function learn_length(now)
     local hit = (swing.released_at or swing.over or now) - swing.at
     h.full = h.full and math.abs(full - h.full) <= TICK_MS and math.min(full, h.full) or full
     h.hit = h.hit and math.abs(hit - h.hit) <= TICK_MS and math.max(hit, h.hit) or hit
+    h.shown = h.shown or swing.released_at ~= nil
 end
 
 local function over_at(ends)
@@ -131,12 +133,20 @@ local function settle(now)
     early.settled, early.search_at = true, now + early.search_ms
 end
 
-local function sooner(pause, now)
-    if early.settled then
-        if now < early.search_at then return end
-        early.settled, early.more, early.most, early.tried, early.sum, early.n = false, 0, EARLIEST_MS, {}, 0, 0
-        return
+local function search_again(now)
+    if now >= early.search_at then early.settled, early.more, early.most, early.tried, early.sum, early.n = false, 0, EARLIEST_MS, {}, 0, 0 end
+end
+
+local function skip_steps(now)
+    if early.settled then search_again(now) end
+    if early.settled then return end
+    while trip - TICK_MS + early.more < 2 * TICK_MS and early.more + EARLIER_MS <= early.most do
+        early.more, early.sum, early.n = early.more + EARLIER_MS, 0, 0
     end
+end
+
+local function sooner(pause, now)
+    if early.settled then return search_again(now) end
     early.sum, early.n = early.sum + pause, early.n + 1
     if early.n < LOOKS then return end
     table.insert(early.tried, { more = early.more, pause = early.sum / early.n })
@@ -152,6 +162,8 @@ local function started(action, now)
     Ways.worked(w.id, w.of, w.way, now - w.at)
     misses[w.id] = nil
     for _, m in pairs(misses) do m.others = true end
+    Skills.outdate()
+    Skills.refresh(now, true)
     Skills.outdate()
     if swing and not w.disturbed then learn_length(now) end
     local mark = action and mark_of(action) or {}
@@ -170,6 +182,7 @@ local function started(action, now)
         Cast.ended_at = now
     else
         trip = trip and trip * 0.7 + (now - w.at) * 0.3 or now - w.at
+        skip_steps(now)
     end
     swing = { id = w.id, key = w.key, mark = action and mark_of(action), at = now, me = w.self, ms = length_of(action) }
     if w.hold then
@@ -256,7 +269,7 @@ local function follow_waiting(action, busy, now)
                 waiting = nil
                 return Invoke.sent(w.id, now)
             end
-            if receipt.started == true then return started(action, now) end
+            if receipt.started == true and not (is_skill(action, w.id, w.key) and same_use(action, w.before)) then return started(action, now) end
             w.till = w.early and w.early + EARLY_LATE_MS or now + (receipt.mode == "lockstep" and START_MS or LOCAL_START_MS)
         elseif why ~= "pending" then
             failed(tostring(why), now, false)
@@ -328,7 +341,8 @@ function Cast.time_left(extra, now)
         return math.max(0, swing.ready_at - now)
     end
     local h = lengths[swing.id]
-    if extra > 0 or not h or not trip or now + trip - TICK_MS + math.min(early.more, TICK_MS) < swing.at + h.hit then return nil end
+    if extra > 0 or not h or not trip then return nil end
+    if now + trip - TICK_MS + (h.shown and math.min(early.more, TICK_MS) or early.more) < swing.at + h.hit then return nil end
     return math.max(0, over_at(swing.ms > 0 and swing.at + swing.ms or nil) - now)
 end
 
