@@ -96,7 +96,11 @@ local function fight(ctx, now)
                 Look.key("auto_key", "\"Always\" on and off", "One press, nothing to hold", s.auto_key:get(), element(s.auto_key))
             end)
             kit.card("On your screen", function()
-                Look.switch("hud", "Small panel", "Rotation, enemy and last skill", s.hud:get(), element(s.hud))
+                Look.switch("hud", "Small panel", "Move it on Unlisted's Layout page", s.hud:get(), element(s.hud))
+                if s.hud:get() then
+                    Look.choice("hud_rows", "Shows", nil, s.hud_rows:get(), element(s.hud_rows), { "Everything", "Only the essentials" })
+                    Look.number("hud_width", "Width", nil, s.hud_width:get(), element(s.hud_width), { min = 140, max = 400, step = 20, unit = "px" })
+                end
             end)
             kit.card("Something not right?", function()
                 if not ctx.report then

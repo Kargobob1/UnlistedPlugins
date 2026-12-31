@@ -42,6 +42,8 @@ local s = {
     far = ui.slider_int{ id = "far", label = "Range of the skills on your bar (cells)", panel = P_FIGHT, default = 45, min = 10, max = 120,
         tooltip = "For rotations that use the whole skill bar. Melee skills keep their own range. Lower it if the character walks to enemies by itself" },
     hud = ui.checkbox{ id = "hud", label = "Show the small panel", panel = P_FIGHT, default = true },
+    hud_rows = ui.dropdown{ id = "hud_rows", label = "What the small panel shows", panel = P_FIGHT, options = { "Everything", "Only the essentials" }, default = 0 },
+    hud_width = ui.slider_int{ id = "hud_width", label = "Width of the small panel", panel = P_FIGHT, default = 240, min = 140, max = 400 },
 }
 
 for _, e in pairs(s) do e:set_visible(false) end
@@ -384,7 +386,10 @@ function on_unload()
     pcall(Lease.open)
 end
 
-local panel = core.hud.panel{ id = "orbwalker", title = "ExOrb", x = 24, y = 120, width = 240 }
+local function make_panel(width) return core.hud.panel{ id = "orbwalker", title = "ExOrb", x = 24, y = 120, width = width } end
+
+local panel_width = s.hud_width:get()
+local panel = make_panel(panel_width)
 
 function on_render()
     if core.get_stage() ~= core.stage.IN_GAME then return end
@@ -394,15 +399,21 @@ function on_render()
     local ground = at and core.render.world()
     if ground then ground:ring(at.x, at.y, 60, { width = 4, glow = 8, color = theme.accent }) end
     if not s.hud:get() then return end
+    if panel_width ~= s.hud_width:get() then
+        panel_width = s.hud_width:get()
+        local ok, made = pcall(make_panel, panel_width)
+        if ok and made then panel = made end
+    end
+    local all = s.hud_rows:get() == 0
     local e = Rotation.entry()
-    panel:value("Rotation", e and e.def and e.def.name or "none")
+    if all then panel:value("Rotation", e and e.def and e.def.name or "none") end
     local bot = auto or follow and Pinguu.runs(core.get_update_time())
     panel:value("Fight by itself", bot and "ON" or follow and "WITH PINGUU" or "OFF", { color = bot and theme.success or theme.muted })
     if lock then panel:value("Locked", lock.name, { color = theme.accent }) end
-    if state.target then panel:meter(state.target.name, (state.target.life or 100) / 100) end
+    if all and state.target then panel:meter(state.target.name, (state.target.life or 100) / 100) end
     panel:value("Now", state.status, { color = theme.muted })
-    if state.last then panel:value("Last skill", state.last) end
-    local pace = Report.recent()
+    if all and state.last then panel:value("Last skill", state.last) end
+    local pace = all and Report.recent()
     if pace then panel:value("Pace", string.format("a skill every %.2f s", pace.ms / 1000)) end
     local lame = Ways.hopeless()
     if #lame > 0 then panel:value("Does not go off", table.concat(lame, ", "), { color = theme.error }) end

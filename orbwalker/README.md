@@ -53,6 +53,13 @@ next one so that it arrives when the last one ends. The small panel shows the "P
 next. With a skill you spam it should be close to the cast time in the tooltip. Keep "Send the next
 skill early" on the tab "Walking" switched on.
 
+## The small panel
+
+- Move it: open the page "Layout" of Unlisted and drag it. The place is kept.
+- Make it smaller: on the tab "Fight" pick "Only the essentials" and set the "Width". If the width does not change at once,
+  switch ExOrb off and on.
+- Hide it: switch "Small panel" off on the tab "Fight".
+
 ## Range
 
 Rotations that use your whole skill bar, like "My skill bar", cast at enemies up to 45 cells away, about half a screen. Move
