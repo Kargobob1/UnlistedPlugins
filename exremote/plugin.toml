@@ -1,0 +1,11 @@
+id = "exremote"
+name = "ExRemote"
+version = "1.0.3"
+author = "Kargobob1"
+description = "Watch and control your bot from your phone: a web page, Telegram and Discord. Warns you when it is stuck or logged out, and logs back in by itself."
+icon = "message-circle"
+entry = "main.lua"
+sdk = "8"
+default_enabled = false
+tick_ms = 100
+screens = ["in_game", "escape_menu", "loading", "character_select", "login"]
