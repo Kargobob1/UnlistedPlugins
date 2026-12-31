@@ -19,6 +19,7 @@ local WHO = {
 local USUAL_MS, HIT = 700, 0.6
 local ROWS, FILES = 12, 8
 local COPIED_MS = 1500
+local REPORT = {}
 
 local page = 1
 local picked = nil
@@ -96,6 +97,18 @@ local function fight(ctx, now)
             end)
             kit.card("On your screen", function()
                 Look.switch("hud", "Small panel", "Rotation, enemy and last skill", s.hud:get(), element(s.hud))
+            end)
+            kit.card("Something not right?", function()
+                if not ctx.report then
+                    kit.text("Fight a little, then you can copy a report here.", { muted = true })
+                    return
+                end
+                kit.text("Copies the last seconds of your fight, without your name. Paste it wherever you ask for help.", { muted = true })
+                local fresh = copied == REPORT and now - copied_at < COPIED_MS
+                if kit.button(fresh and "Copied" or "Copy fight report", { icon = Look.icon("copy") }) then
+                    copy(ctx.report(), now)
+                    copied = REPORT
+                end
             end)
         end
     end)

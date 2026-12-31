@@ -2,6 +2,7 @@ local Invoke = require("orb.invoke")
 local Lease = require("orb.lease")
 local Needs = require("orb.needs")
 local Skills = require("orb.skills")
+local Trace = require("orb.trace")
 local Ways = require("orb.ways")
 
 local Cast = {}
@@ -75,8 +76,10 @@ end
 
 local function same_use(action, mark)
     if not mark then return false end
-    if action.action_start_token == nil or mark.token == nil or action.last_action_ms == nil or mark.ms == nil then return action.sequence == mark.seq end
-    if action.action_start_token ~= mark.token then return false end
+    if action.last_action_ms == nil or mark.ms == nil then
+        if action.action_start_token ~= nil and mark.token ~= nil then return action.action_start_token == mark.token and action.sequence == mark.seq end
+        return action.sequence == mark.seq
+    end
     return math.abs(ms_between(mark.ms, action.last_action_ms)) <= SAME_MS
 end
 
@@ -143,6 +146,7 @@ end
 
 local function started(action, now)
     local w = waiting
+    Trace.event("new")
     waiting = nil
     Skills.note(w.id, w.key, true)
     Ways.worked(w.id, w.of, w.way, now - w.at)
@@ -177,6 +181,7 @@ local function started(action, now)
 end
 
 local function early_lost()
+    Trace.event("lost")
     early.bad += 1
     early.more = math.max(0, early.more - LATER_MS)
     early.most, early.sum, early.n = early.more, 0, 0
@@ -195,6 +200,7 @@ local function failed(why, now, was_ignored)
     if w.invoked then return Invoke.refused(w.id, why, now) end
     release(w)
     if w.early then return early_lost() end
+    Trace.event("lost")
     local lacked = Needs.lacked(w.key)
     if lacked then
         Cast.note = Cast.note .. ", " .. lacked
@@ -311,7 +317,9 @@ function Cast.lead()
     return math.clamp(trip - TICK_MS + early.more, 0, EARLY_MAX_MS)
 end
 
-function Cast.early_counts() return early.good, early.bad end
+function Cast.learned()
+    return string.format("server answers after %d ms, sends %d ms earlier (%s), early %d taken %d lost%s", trip or 0, early.more, early.settled and "found" or "still trying", early.good, early.bad, early.off and ", switched off" or "")
+end
 
 function Cast.time_left(extra, now)
     if not swing or holding or swing.tried then return nil end
@@ -331,6 +339,7 @@ function Cast.update(me, aim, now)
     Cast.moving = walking(action)
     local busy = action.busy == true and (not Cast.moving or Cast.on_foot and casts(action))
     Cast.foreign = nil
+    if waiting or swing then Trace.look(me, action, now) end
     Invoke.update(me, now)
     if waiting then
         if swing and busy and same_use(action, swing.mark) then note_release(me, action, now) elseif swing then swing.over = swing.over or now end
@@ -479,6 +488,7 @@ function Cast.use(item, target, me, now, in_ms)
     end
     Cast.note = nil
     Cast.last_at = now
+    Trace.event("sent")
     local hold = item.hold or Skills.is(item.id, "Channel") and CHANNEL_S or nil
     waiting = {
         id = item.id, key = key, vk = way.vk, ticket = answer.ticket, before = current, at = now, till = now + START_MS, uses = Skills.uses(item.id), hold = hold, self = way.me == true, loads = loads,

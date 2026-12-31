@@ -147,6 +147,7 @@ end
 function Ways.worked(id, of, way, ms)
     local s = Ways.state(of)
     if not s.good and (s.lines > 0 or way.kind ~= "press") then core.log("ExOrb: " .. Skills.name(id) .. " goes off as " .. way.text .. " (after " .. math.floor(ms) .. " ms)") end
+    s.text = way.text
     s.way, s.good, s.missed, s.lines, s.rounds, s.tries = way.name, true, 0, 0, 0, s.tries + 1
 end
 
@@ -174,6 +175,15 @@ function Ways.pause(of)
     local s = states[of]
     if not s or s.good or s.rounds == 0 then return nil end
     return math.min(WAIT_MAX_MS, WAIT_MS * 2 ^ (s.rounds - 1))
+end
+
+function Ways.found()
+    local out = {}
+    for of, s in pairs(states) do
+        if s.good and s.text then out[#out + 1] = Skills.name(of:match("^[^#]+")) .. ": " .. s.text end
+    end
+    table.sort(out)
+    return out
 end
 
 function Ways.hopeless()

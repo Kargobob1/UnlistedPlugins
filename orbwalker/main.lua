@@ -8,6 +8,7 @@ local Rotation = require("orb.rotation")
 local Setup = require("orb.setup")
 local Skills = require("orb.skills")
 local Targets = require("orb.targets")
+local Trace = require("orb.trace")
 local Walk = require("orb.walk")
 local Ways = require("orb.ways")
 
@@ -410,9 +411,26 @@ end
 
 local Page = require("orb.page")
 
+local function report()
+    local version = "?"
+    for _, p in ipairs(core.host.get_plugins() or {}) do
+        if p.id == "orbwalker" then version = tostring(p.version) end
+    end
+    local e, pace = Rotation.entry(), Report.recent()
+    local head = {
+        "ExOrb " .. version .. " fight report",
+        string.format("rotation %s, range %d, %s, %s", e and e.def and e.def.name or "none", s.far:get(), Hands.wasd(core.get_update_time()) and "WASD" or "mouse", auto and "always on" or follow and "with Pinguu" or "with a key"),
+        pace and string.format("a skill every %d ms, the last one took about %d ms", pace.ms, pace.length or 0) or "no pace yet",
+        Cast.learned(),
+    }
+    for _, line in ipairs(Ways.found()) do head[#head + 1] = line end
+    for _, name in ipairs(Ways.hopeless()) do head[#head + 1] = name .. ": does not go off" end
+    return Trace.text(head)
+end
+
 function on_workspace()
     Page.draw({
         s = s, auto = auto, set_auto = set_auto, follow = follow, set_follow = set_follow, set_up = set_up, file = chosen_file(), choose = choose, status = state.status,
-        fighting = state.who ~= nil, length = Cast.last and Cast.last.full,
+        report = not Trace.empty() and report or nil, fighting = state.who ~= nil, length = Cast.last and Cast.last.full,
     })
 end

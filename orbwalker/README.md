@@ -74,6 +74,9 @@ skill really started. If it did not, it tries the next way and stays with the on
 A skill the game ignores is left out for a moment, so it does not hold up the others. The line "Does not go off" in the
 overlay names skills for which no way has worked. The log says which way works.
 
+Still something wrong? Fight a little, then press "Copy fight report" on the tab "Fight" and paste it where you ask for help.
+It holds the last seconds of the fight and what ExOrb did, not your name.
+
 ## Spellslinger and other Invocations
 
 An Invocation counts as used only when one of its stored uses is really gone. If nothing goes off, ExOrb tries the other
