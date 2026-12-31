@@ -49,7 +49,8 @@ until you press it again. Nothing to hold, nothing to click. "Only fight" does t
 A rotation can still contain a movement skill. If you want to use it yourself, leave it out of the rotation.
 
 **Speed:** there is nothing to set. ExOrb measures how long each skill really takes, also when buffs change it, and sends the
-next one so that it arrives when the last one ends. The small panel shows the "Pause between skills". Keep "Send the next
+next one so that it arrives when the last one ends. The small panel shows the "Pace", the time from one skill to the
+next. With a skill you spam it should be close to the cast time in the tooltip. Keep "Send the next
 skill early" on the tab "Walking" switched on.
 
 ## Range

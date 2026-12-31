@@ -20,9 +20,11 @@ local LONGEST_MS = 2000
 local CHANNEL_S = 1.5
 local PATIENCE, PATIENCE_SELF = 3, 1
 local PASSING = { "^queue", "^stale", "^actor", "^not_focused", "^overlay", "^ui_", "^paused", "^rate_limited", "^loading", "^not_in_game", "^no answer", "^cut_lock", "^must_sprint", "^read_failed" }
+local SAME_MS = 40
 local TICK_MS = 33
 local EARLY_MAX_MS, EARLY_LATE_MS = 250, 350
-local EARLIER_MS, LATER_MS, GAIN_MS, LOOKS = TICK_MS, 40, 6, 4
+local EARLIER_MS, EARLIEST_MS, LATER_MS, GAIN_MS, LOOKS = TICK_MS, 120, TICK_MS, 6, 6
+local SEARCH_MS = 120000
 local EARLY_REST_MS = 60000
 local AFTER_MS = 100
 local EARLY_TRIES, EARLY_WORTH = 3, 4
@@ -30,10 +32,11 @@ local EARLY_TRIES, EARLY_WORTH = 3, 4
 local waiting, swing, holding, swap = nil, nil, nil, nil
 local lost, swap_banned = {}, {}
 local misses = {}
-local seq = nil
+local last_start = nil
+local current = nil
 local lengths = {}
 local trip = nil
-local early = { good = 0, bad = 0, off = false, more = 0, most = 120, sum = 0, n = 0, best = nil, rest = EARLY_REST_MS }
+local early = { good = 0, bad = 0, off = false, more = 0, most = EARLIEST_MS, sum = 0, n = 0, tried = {}, search_ms = SEARCH_MS, rest = EARLY_REST_MS }
 
 Cast.last_at = -math.huge
 Cast.ended_at = -math.huge
@@ -59,6 +62,22 @@ end
 local function is_skill(action, id, key)
     local skill = action.skill or {}
     return key ~= nil and (action.skill_instance_id == key or skill.instance_id == key) or skill.active_skill_id == id
+end
+
+local function ms_between(from, to)
+    local d = (to - from) % 0x100000000
+    return d >= 0x80000000 and d - 0x100000000 or d
+end
+
+local function mark_of(action)
+    return { seq = action.sequence, token = action.action_start_token, ms = action.last_action_ms }
+end
+
+local function same_use(action, mark)
+    if not mark then return false end
+    if action.action_start_token == nil or mark.token == nil or action.last_action_ms == nil or mark.ms == nil then return action.sequence == mark.seq end
+    if action.action_start_token ~= mark.token then return false end
+    return math.abs(ms_between(mark.ms, action.last_action_ms)) <= SAME_MS
 end
 
 local function release(use)
@@ -95,18 +114,31 @@ local function length_of(action)
     return math.max(tonumber(skill.attack_time_ms) or 0, tonumber(skill.cast_time_ms) or 0)
 end
 
-local function sooner(pause)
-    if early.settled then return end
-    early.sum, early.n = early.sum + pause, early.n + 1
-    if early.n < LOOKS then return end
-    local mean = early.sum / early.n
-    early.sum, early.n = 0, 0
-    if early.best and mean > early.best.pause - GAIN_MS then
-        early.more, early.settled = early.best.more, true
+local function settle(now)
+    local best = nil
+    for _, t in ipairs(early.tried) do
+        if t.more <= early.most and (not best or t.pause < best) then best = t.pause end
+    end
+    for _, t in ipairs(early.tried) do
+        if best and t.more <= early.most and t.pause <= best + GAIN_MS then
+            early.more = t.more
+            break
+        end
+    end
+    early.settled, early.search_at = true, now + early.search_ms
+end
+
+local function sooner(pause, now)
+    if early.settled then
+        if now < early.search_at then return end
+        early.settled, early.more, early.most, early.tried, early.sum, early.n = false, 0, EARLIEST_MS, {}, 0, 0
         return
     end
-    early.best = { more = early.more, pause = mean }
-    if early.more >= early.most then early.settled = true else early.more = math.min(early.more + EARLIER_MS, early.most) end
+    early.sum, early.n = early.sum + pause, early.n + 1
+    if early.n < LOOKS then return end
+    table.insert(early.tried, { more = early.more, pause = early.sum / early.n })
+    early.sum, early.n = 0, 0
+    if early.more + EARLIER_MS <= early.most then early.more += EARLIER_MS else settle(now) end
 end
 
 local function started(action, now)
@@ -118,15 +150,24 @@ local function started(action, now)
     for _, m in pairs(misses) do m.others = true end
     Skills.outdate()
     if swing and not w.disturbed then learn_length(now) end
-    Cast.events.pause(now - (swing and (swing.over or now) or Cast.ended_at), Cast.length(w.id))
+    local mark = action and mark_of(action) or {}
+    local pause = nil
+    if last_start then
+        local exact = mark.ms and last_start.ms and ms_between(last_start.ms, mark.ms)
+        local pace, length = exact and exact > 0 and exact or now - last_start.at, Cast.length(last_start.id)
+        Cast.events.pace(pace, length)
+        length = last_start.length > 0 and last_start.length or length
+        pause = length and pace - length
+    end
+    last_start = { id = w.id, at = now, ms = mark.ms, length = length_of(action) }
     if w.early then
         early.good += 1
-        sooner(now - w.early)
+        sooner(pause or now - w.early, now)
         Cast.ended_at = now
     else
         trip = trip and trip * 0.7 + (now - w.at) * 0.3 or now - w.at
     end
-    swing = { id = w.id, key = w.key, seq = action and action.sequence, at = now, me = w.self, ms = length_of(action) }
+    swing = { id = w.id, key = w.key, mark = action and mark_of(action), at = now, me = w.self, ms = length_of(action) }
     if w.hold then
         holding = { id = w.id, key = w.key, vk = w.vk, till = now + w.hold * 1000, aim_at = now }
     else
@@ -138,7 +179,9 @@ end
 local function early_lost()
     early.bad += 1
     early.more = math.max(0, early.more - LATER_MS)
-    early.most, early.settled = early.more, true
+    early.most, early.sum, early.n = early.more, 0, 0
+    if not early.settled then early.search_ms *= 2 end
+    settle(core.get_update_time())
     if early.off or early.bad < EARLY_TRIES or early.good >= early.bad * EARLY_WORTH then return end
     if early.rest == EARLY_REST_MS then core.log("ExOrb: the server does not take skills early, so it waits for the end of each one") end
     early.off, early.again_at = true, core.get_update_time() + early.rest
@@ -191,8 +234,8 @@ end
 
 local function follow_waiting(action, busy, now)
     local w = waiting
-    if not w.invoked and busy and is_skill(action, w.id, w.key) and action.sequence ~= w.seq then return started(action, now) end
-    local other = busy and action.sequence ~= w.seq and not is_skill(action, w.id, w.key)
+    if not w.invoked and busy and is_skill(action, w.id, w.key) and not same_use(action, w.before) then return started(action, now) end
+    local other = busy and not is_skill(action, w.id, w.key) and not same_use(action, w.before)
     if other or action.stunned == true then
         w.disturbed = true
     elseif w.disturbed and not w.after then
@@ -284,19 +327,19 @@ end
 function Cast.update(me, aim, now)
     local action = me:get_action_state()
     if not action then return "busy" end
-    seq = action.sequence
+    current = mark_of(action)
     Cast.moving = walking(action)
     local busy = action.busy == true and (not Cast.moving or Cast.on_foot and casts(action))
     Cast.foreign = nil
     Invoke.update(me, now)
     if waiting then
-        if swing and busy and action.sequence == swing.seq then note_release(me, action, now) elseif swing then swing.over = swing.over or now end
+        if swing and busy and same_use(action, swing.mark) then note_release(me, action, now) elseif swing then swing.over = swing.over or now end
         follow_waiting(action, busy, now)
         if waiting then return "waiting" end
     end
     if holding then follow_holding(aim, now) end
     if swing then
-        if busy and (is_skill(action, swing.id, swing.key) or action.sequence == swing.seq) then
+        if busy and (is_skill(action, swing.id, swing.key) or same_use(action, swing.mark)) then
             note_release(me, action, now)
             return "casting"
         end
@@ -368,7 +411,7 @@ local function invoke(item, key, aims, target, me, now)
             return false
         end
         if way.kind == "press" then
-            waiting = { id = item.id, key = way.key, ticket = answer.ticket, seq = seq, at = now, invoked = true }
+            waiting = { id = item.id, key = way.key, ticket = answer.ticket, before = current, at = now, invoked = true }
         else
             Invoke.follow(item.id, answer.ticket)
         end
@@ -438,7 +481,7 @@ function Cast.use(item, target, me, now, in_ms)
     Cast.last_at = now
     local hold = item.hold or Skills.is(item.id, "Channel") and CHANNEL_S or nil
     waiting = {
-        id = item.id, key = key, vk = way.vk, ticket = answer.ticket, seq = seq, at = now, till = now + START_MS, uses = Skills.uses(item.id), hold = hold, self = way.me == true, loads = loads,
+        id = item.id, key = key, vk = way.vk, ticket = answer.ticket, before = current, at = now, till = now + START_MS, uses = Skills.uses(item.id), hold = hold, self = way.me == true, loads = loads,
         early = in_ms and now + in_ms or nil, way = way, list = list, of = of,
     }
     return true
@@ -448,7 +491,7 @@ function Cast.reset()
     Cast.let_go()
     Invoke.reset()
     if waiting and not waiting.invoked then release(waiting) end
-    waiting, swing, swap, Cast.last = nil, nil, nil, nil
+    waiting, swing, swap, Cast.last, last_start = nil, nil, nil, nil, nil
     lost, swap_banned, misses = {}, {}, {}
     Cast.foreign, Cast.note = nil, nil
 end

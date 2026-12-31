@@ -103,7 +103,7 @@ local function choose(file)
     Lease.open()
 end
 
-Cast.events.pause = Report.pause
+Cast.events.pace = Report.pace
 Cast.events.started = function(id, wait, early, invoked)
     local now = core.get_update_time()
     local enemy = in_flight
@@ -401,8 +401,8 @@ function on_render()
     if state.target then panel:meter(state.target.name, (state.target.life or 100) / 100) end
     panel:value("Now", state.status, { color = theme.muted })
     if state.last then panel:value("Last skill", state.last) end
-    local pause = Report.recent()
-    if pause then panel:value("Pause between skills", string.format("%d ms%s", pause.ms, pause.length and string.format(" (skill %d ms)", pause.length) or "")) end
+    local pace = Report.recent()
+    if pace then panel:value("Pace", string.format("a skill every %.2f s", pace.ms / 1000)) end
     local lame = Ways.hopeless()
     if #lame > 0 then panel:value("Does not go off", table.concat(lame, ", "), { color = theme.error }) end
     if Rotation.error then panel:text(Rotation.error, { color = theme.error }) end
