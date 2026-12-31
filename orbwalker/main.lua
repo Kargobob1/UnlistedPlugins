@@ -1,7 +1,6 @@
 local Cast = require("orb.cast")
 local Files = require("orb.files")
 local Hands = require("orb.hands")
-local Invoke = require("orb.invoke")
 local Lease = require("orb.lease")
 local Pinguu = require("orb.pinguu")
 local Report = require("orb.report")
@@ -10,6 +9,7 @@ local Setup = require("orb.setup")
 local Skills = require("orb.skills")
 local Targets = require("orb.targets")
 local Walk = require("orb.walk")
+local Ways = require("orb.ways")
 
 local ui = core.ui
 local P_KEYS, P_WALK, P_FIGHT = "Keys", "Orbwalk", "Fight"
@@ -120,7 +120,7 @@ Cast.events.ignored = function(id, ignored)
     if ignored then core.log("ExOrb: " .. tostring(Cast.note)) end
 end
 
-Invoke.taken = function(vk) return vk == s.fight_key:get() or vk == s.stand_key:get() or vk == s.auto_key:get() or vk == s.lock_key:get() end
+Ways.taken = function(vk) return vk == s.fight_key:get() or vk == s.stand_key:get() or vk == s.auto_key:get() or vk == s.lock_key:get() end
 
 local function key_down(element, focused)
     local vk = element:get()
@@ -167,24 +167,28 @@ end
 local function strike(me, vitals, enemy, by_itself, now, in_ms)
     local list = Rotation.order(me, vitals, enemy, by_itself, now)
     if not list then return false, Rotation.error and "Mistake in the rotation" or "No rotation" end
-    local why = nil
+    local why, went = nil, false
     for _, item in ipairs(list) do
         local ok, reason = Skills.ready(item.id, item.set, vitals and vitals.mana and vitals.mana.current)
         if ok and Cast.blocked(item.id, now) then ok, reason = false, "just ignored by the server" end
         if ok and (item.on == "enemy" or item.on == "ground") and enemy.gap > item.range then ok, reason = false, "out of range" end
         if ok then
             in_flight = enemy
-            local sent, instant = Cast.use(item, enemy, me, now, in_ms)
-            if sent then
-                if not instant then Walk.pause() end
+            local sent, beside = Cast.use(item, enemy, me, now, in_ms)
+            if sent and not beside then
+                Walk.pause()
                 return true
             end
+            if sent then
+                went = true
+                continue
+            end
             reason = Cast.note
-            if in_ms then return false, reason end
+            if in_ms then return went, reason end
         end
         why = why or Skills.name(item.id) .. ": " .. tostring(reason)
     end
-    return false, why or "The rotation waits"
+    return went, why or "The rotation waits"
 end
 
 local function look(me, now)
@@ -209,7 +213,7 @@ local function fight(me, by_itself, steps, click, now)
         if doing == "busy" or danger or drink then Lease.open() else Lease.hold() end
         state.status = doing == "busy" and "Waiting for " .. (Cast.foreign and Skills.name(Cast.foreign) or "the character") or doing == "swapping" and "Swapping weapons" or "Casting"
         local lead = s.early:get() and not by_itself and doing == "casting" and (not steps or s.step:get() == 0) and Cast.lead() or 0
-        local left = lead > 0 and not click and Cast.time_left(s.windup:get(), now)
+        local left = lead > 0 and not click and Cast.time_left(steps and s.windup:get() or 0, now)
         if left and left <= lead then
             look(me, now)
             if current and strike(me, vitals, current, by_itself, now, left) then return true end
@@ -339,9 +343,10 @@ function on_tick(stage)
     Cast.unattended = who == "auto"
     local driven = who == "auto" and not Pinguu.idle(now)
     local yours = not driven and not walk
-    Cast.on_foot = yours and Hands.wasd(now)
+    local wasd = Hands.wasd(now)
+    Cast.on_foot = yours and wasd
     local own = s.stand_key:get() == 1 or s.auto_key:get() == 1
-    local click = yours and not own and not input.ui_pointer and Hands.busy(me:get_position(), now)
+    local click = yours and not own and not input.ui_pointer and Hands.busy(me:get_position(), now, wasd, Targets.hovered, Cast.working())
     local stay = fight(me, driven, point ~= nil, click, now)
     if point and not stay then
         if state.status == "No enemy in reach" then state.status = "Walking to the cursor" end
@@ -359,6 +364,7 @@ function on_area_change()
     Targets.forget()
     Rotation.forget()
     Skills.forget()
+    Ways.forget()
     current, looked_at, in_flight = nil, -math.huge, nil
 end
 
@@ -387,6 +393,8 @@ function on_render()
     if state.target then panel:meter(state.target.name, (state.target.life or 100) / 100) end
     panel:value("Now", state.status, { color = theme.muted })
     if state.last then panel:value("Last skill", state.last) end
+    local lame = Ways.hopeless()
+    if #lame > 0 then panel:value("Does not go off", table.concat(lame, ", "), { color = theme.error }) end
     if Rotation.error then panel:text(Rotation.error, { color = theme.error }) end
 end
 

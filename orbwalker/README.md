@@ -44,14 +44,29 @@ until you press it again. Nothing to hold, nothing to click. "Only fight" does t
 - It never walks and never follows an enemy. Walking, dodging, Blink and looting stay with you.
 - With WASD movement you keep walking while it casts skills the game allows on the move.
 - A left click goes first: it waits until you have picked the item up or opened the chest.
+- With WASD a click on an enemy, a long press or a click while you walk does not hold it up.
 
 A rotation can still contain a movement skill. If you want to use it yourself, leave it out of the rotation.
+
+## Skills that do not go off
+
+The game takes some skills only on an enemy, some only on the ground and some only with their key. ExOrb checks whether a
+skill really started. If it did not, it tries the next way and stays with the one that works, for every class and weapon:
+
+- **Aim:** the enemy, the ground under it, a corpse near it or yourself, whatever the skill allows.
+- **Key:** the last way is the key on your skill bar. Put such a skill on a keyboard key, not on a mouse button and not on
+  a combination like Ctrl+Q.
+- **Glory, combo and charges:** a skill that needs them waits until you have enough.
+- **Crossbows:** the ammunition is loaded first, then fired.
+- **Channelled skills** are held for 1.5 seconds unless the rotation says otherwise.
+
+A skill the game ignores is left out for a moment, so it does not hold up the others. The line "Does not go off" in the
+overlay names skills for which no way has worked. The log says which way works.
 
 ## Spellslinger and other Invocations
 
 An Invocation counts as used only when one of its stored uses is really gone. If nothing goes off, ExOrb tries the other
-ways to use it and stays with the one that works. One of them is the key on your skill bar, so put the skill on a keyboard
-key, not on a mouse button and not on a combination like Ctrl+Q. The log says which way works.
+ways as described above. It is checked on the side, so your other skills go on meanwhile.
 
 ## With Pinguu-Pilot's Map Bot or Story bot
 
@@ -113,9 +128,9 @@ nil. Cooldown, mana, range and line of sight are checked for you. The ids are on
 | Option of a skill | |
 |---|---|
 | `range` | in cells, up to the edge of the enemy (40 if left out) |
-| `on` | `"enemy"` (normal), `"ground"` (where the enemy stands), `"me"` or `"cursor"` |
+| `on` | `"enemy"` (normal), `"ground"` (where the enemy stands), `"me"` or `"cursor"`. If the skill does not allow it, ExOrb takes what it allows |
 | `set` | `1` or `2`: swap to this weapon set first |
-| `hold` | seconds to hold a channelled skill; it follows the enemy |
+| `hold` | seconds to hold a channelled skill (1.5 if left out); it follows the enemy |
 
 `skills = "bar"` allows every skill on the skill bar. `me.bar()` then lists them.
 

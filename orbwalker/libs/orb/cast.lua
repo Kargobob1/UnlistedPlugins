@@ -1,6 +1,8 @@
 local Invoke = require("orb.invoke")
 local Lease = require("orb.lease")
+local Needs = require("orb.needs")
 local Skills = require("orb.skills")
+local Ways = require("orb.ways")
 
 local Cast = {}
 
@@ -10,18 +12,25 @@ local ANSWER_MS = 1500
 local START_MS = 600
 local LOCAL_START_MS = 150
 local LOST_MS, LOST_SELF_MS = 400, 5000
+local LOST_MAX_MS = 5000
 local INSTANT_MS = 250
 local SWAP_MS, SWAP_BAN_MS = 1500, 3000
 local AIM_MS = 120
 local LONGEST_MS = 2000
-local EARLY_MAX_MS, EARLY_LATE_MS = 200, 350
+local CHANNEL_S = 1.5
+local PATIENCE, PATIENCE_SELF = 3, 1
+local PASSING = { "^queue", "^stale", "^actor", "^not_focused", "^overlay", "^ui_", "^paused", "^rate_limited", "^loading", "^not_in_game", "^no answer", "^cut_lock", "^must_sprint", "^read_failed" }
+local EARLY_MAX_MS, EARLY_LATE_MS = 250, 350
+local EARLIER_MS, LATER_MS, GAIN_MS, LOOKS = 16, 40, 6, 4
+local AFTER_MS = 100
 local EARLY_TRIES, EARLY_WORTH = 3, 4
 
 local waiting, swing, holding, swap = nil, nil, nil, nil
 local lost, swap_banned = {}, {}
+local misses = {}
 local seq = nil
 local trip = nil
-local early = { good = 0, bad = 0, off = false }
+local early = { good = 0, bad = 0, off = false, more = 0, most = 120, sum = 0, n = 0, best = nil }
 
 Cast.last_at = -math.huge
 Cast.ended_at = -math.huge
@@ -49,30 +58,63 @@ local function is_skill(action, id, key)
     return key ~= nil and (action.skill_instance_id == key or skill.instance_id == key) or skill.active_skill_id == id
 end
 
-local function release(key) pcall(core.combat.release_skill, key, { queued = true }) end
+local function release(use)
+    if use.vk then
+        pcall(core.input.release_key, use.vk)
+    else
+        pcall(core.combat.release_skill, use.key, { queued = true })
+    end
+end
+
+local function passing(why)
+    for _, word in ipairs(PASSING) do
+        if why:find(word) then return true end
+    end
+    return false
+end
+
+local function sooner(pause)
+    if early.settled then return end
+    early.sum, early.n = early.sum + pause, early.n + 1
+    if early.n < LOOKS then return end
+    local mean = early.sum / early.n
+    early.sum, early.n = 0, 0
+    if early.best and mean > early.best.pause - GAIN_MS then
+        early.more, early.settled = early.best.more, true
+        return
+    end
+    early.best = { more = early.more, pause = mean }
+    if early.more >= early.most then early.settled = true else early.more = math.min(early.more + EARLIER_MS, early.most) end
+end
 
 local function started(action, now)
     local w = waiting
     waiting = nil
     Skills.note(w.id, w.key, true)
+    Ways.worked(w.id, w.of, w.way, now - w.at)
+    misses[w.id] = nil
+    for _, m in pairs(misses) do m.others = true end
     Skills.outdate()
     if w.early then
         early.good += 1
+        sooner(now - w.early)
         Cast.ended_at = now
     else
         trip = trip and trip * 0.7 + (now - w.at) * 0.3 or now - w.at
     end
     swing = { id = w.id, key = w.key, seq = action and action.sequence, at = now, me = w.self }
     if w.hold then
-        holding = { id = w.id, key = w.key, till = now + w.hold * 1000, aim_at = now }
+        holding = { id = w.id, key = w.key, vk = w.vk, till = now + w.hold * 1000, aim_at = now }
     else
-        release(w.key)
+        release(w)
     end
-    Cast.events.started(w.id, now - w.at, w.early)
+    if not w.loads then Cast.events.started(w.id, now - w.at, w.early) end
 end
 
 local function early_lost()
     early.bad += 1
+    early.more = math.max(0, early.more - LATER_MS)
+    early.most, early.settled = early.more, true
     if early.off or early.bad < EARLY_TRIES or early.good >= early.bad * EARLY_WORTH then return end
     early.off = true
     core.log("ExOrb: the server does not take skills early, so it waits for the end of each one")
@@ -83,11 +125,29 @@ local function failed(why, now, was_ignored)
     waiting = nil
     Cast.note = Skills.name(w.id) .. ": " .. why
     if w.invoked then return Invoke.refused(w.id, why, now) end
-    release(w.key)
+    release(w)
     if w.early then return early_lost() end
-    if was_ignored then
+    local lacked = Needs.lacked(w.key)
+    if lacked then
+        Cast.note = Cast.note .. ", " .. lacked
+        Needs.learn(w.key, false)
+    elseif was_ignored then
         Skills.note(w.id, w.key, false)
-        lost[w.id] = now + (w.self and LOST_SELF_MS or LOST_MS)
+    end
+    if was_ignored and w.disturbed then
+        Cast.note = nil
+        return Cast.events.ignored(w.id, false)
+    end
+    if was_ignored then
+        local m = misses[w.id] or { n = 0 }
+        if m.others and Ways.state(w.of).good then m.n += 1 end
+        m.others, misses[w.id] = false, m
+        lost[w.id] = now + (w.self and LOST_SELF_MS or math.min(LOST_MAX_MS, LOST_MS * 2 ^ m.n))
+    end
+    if not lacked and (was_ignored and not w.disturbed or not was_ignored and not passing(why)) then
+        Ways.failed(w.id, w.of, w.way, w.list, why, w.self and PATIENCE_SELF or PATIENCE)
+        local pause = Ways.pause(w.of)
+        if pause then lost[w.id] = math.max(lost[w.id] or 0, now + pause) end
     end
     Cast.events.ignored(w.id, was_ignored)
 end
@@ -107,6 +167,13 @@ end
 local function follow_waiting(action, busy, now)
     local w = waiting
     if not w.invoked and busy and is_skill(action, w.id, w.key) and action.sequence ~= w.seq then return started(action, now) end
+    local other = busy and action.sequence ~= w.seq and not is_skill(action, w.id, w.key)
+    if other or action.stunned == true then
+        w.disturbed = true
+    elseif w.disturbed and not w.after then
+        w.after = true
+        w.till = math.min(w.till, now + AFTER_MS)
+    end
     if w.ticket then
         local receipt, why = core.combat.poll_action(w.ticket)
         if receipt then
@@ -139,7 +206,7 @@ local function follow_holding(aim, now)
         if receipt or why ~= "pending" then h.ticket = nil end
     end
     if not aim or now >= h.till then return Cast.let_go() end
-    if not h.ticket and now - h.aim_at >= AIM_MS and Lease.hold() then
+    if not h.vk and not h.ticket and now - h.aim_at >= AIM_MS and Lease.hold() then
         h.aim_at = now
         local ctx = context()
         local answer = ctx and core.combat.update_action(h.key, aim, ctx)
@@ -149,7 +216,7 @@ end
 
 function Cast.let_go()
     if not holding then return end
-    release(holding.key)
+    release(holding)
     holding = nil
 end
 
@@ -170,7 +237,7 @@ end
 
 function Cast.lead()
     if early.off or not trip then return 0 end
-    return math.clamp(trip - 33, 0, EARLY_MAX_MS)
+    return math.clamp(trip - 33 + early.more, 0, EARLY_MAX_MS)
 end
 
 function Cast.early_counts() return early.good, early.bad end
@@ -223,25 +290,9 @@ function Cast.update(me, aim, now)
     return "free"
 end
 
+function Cast.working() return waiting ~= nil or swing ~= nil or Cast.foreign ~= nil end
+
 function Cast.blocked(id, now) return Invoke.busy(id) or lost[id] ~= nil and now < lost[id] end
-
-local function point_of(entity)
-    local p = entity:get_world_position()
-    return p and { x = p.x, y = p.y, z = p.z }
-end
-
-local function aim_for(item, target, me)
-    if item.on == "me" then
-        if Skills.targets(item.id, "ANYWHERE_SELF_TARGET") then return "self" end
-        return point_of(me)
-    elseif item.on == "cursor" then
-        local c = core.input.get_cursor_world()
-        return c and { x = c.x, y = c.y, z = c.z }
-    elseif item.on == "ground" then
-        return target and point_of(target.entity)
-    end
-    return target and target.entity
-end
 
 local function swap_to(set, now)
     if swap_banned[set] and now < swap_banned[set] then return false end
@@ -258,16 +309,15 @@ local function swap_to(set, now)
     return true
 end
 
-local function invoke(item, key, aim, target, me, now)
-    local ground = item.on == "enemy" and target and point_of(target.entity) or nil
-    local way = Invoke.way(item.id, key, aim, ground)
+local function invoke(item, key, aims, target, me, now)
+    local way, list = Invoke.way(item.id, key, aims, target)
     if not way then return false end
     local ctx, why = context()
     if not ctx then
         Cast.note = Skills.name(item.id) .. ": " .. tostring(why)
         return false
     end
-    Invoke.begin(way, item.id, target, me, now)
+    Invoke.begin(way, list, item.id, target, me, now)
     if way.kind == "key" then
         local ok, reason = Invoke.press(item.id, way, now)
         if not ok then
@@ -281,17 +331,27 @@ local function invoke(item, key, aim, target, me, now)
             Invoke.refused(item.id, tostring(ok and reason or answer), now)
             return false
         end
-        waiting = { id = item.id, key = way.key, ticket = answer.ticket, seq = seq, at = now, invoked = true }
+        if way.kind == "press" then
+            waiting = { id = item.id, key = way.key, ticket = answer.ticket, seq = seq, at = now, invoked = true }
+        else
+            Invoke.follow(item.id, answer.ticket)
+        end
     end
     Cast.note = nil
     Cast.last_at = now
     return true, way.kind ~= "press"
 end
 
+local function press(way)
+    local called, ok, why = pcall(core.input.hold_key, way.vk)
+    if called and ok then return {} end
+    return nil, called and why or ok
+end
+
 function Cast.use(item, target, me, now, in_ms)
     local row, key = Skills.pick(item.id, item.set)
-    local invoked = Skills.is(item.id, "Invocation")
-    if in_ms and not invoked then
+    local quick = Skills.quick(item.id)
+    if in_ms and not quick then
         local before = swing or Cast.last
         if before then before.tried = true end
     end
@@ -300,37 +360,60 @@ function Cast.use(item, target, me, now, in_ms)
         return swap_to(item.set, now)
     end
     if not row then return false end
-    local aim = aim_for(item, target, me)
-    if not aim then return false end
+    local loads
+    row, key, loads = Skills.loaded(row, key)
+    local aims, nothing = Ways.aims(row, loads and "me" or item.on, target, me)
+    if #aims == 0 then
+        Cast.note = Skills.name(item.id) .. ": " .. (nothing or "nothing to aim at")
+        return false
+    end
     if not Lease.hold() then
         Cast.note = Lease.holder == "evade" and "ExEvade is dodging" or "another plugin drives the character: " .. tostring(Lease.holder)
         return false
     end
-    if invoked then return invoke(item, key, aim, target, me, now) end
+    Needs.sent(row, key)
+    if quick then return invoke(item, key, aims, target, me, now) end
+    local of = item.id .. "#" .. key
+    local list = Ways.list(item.id, key, aims)
+    local way = Ways.choose(item.id, of, list, target)
+    if not way then return false end
     local ctx, why = context()
     local answer = nil
-    if ctx then
+    if ctx and way.kind == "key" then
+        if in_ms then return false end
+        answer, why = press(way)
+    elseif ctx then
         local flags = Cast.on_foot and Skills.is(item.id, "UsableWhileMoving") and WALKING_FLAGS or FLAGS
-        local ok, a, b = pcall(core.combat.use_skill, key, aim, ctx, { flags = flags })
+        local ok, a, b = pcall(core.combat.use_skill, key, way.aim, ctx, { flags = flags })
         if ok then answer, why = a, b else why = a end
     end
     if not answer then
-        Cast.note = Skills.name(item.id) .. ": " .. tostring(why)
-        if in_ms then early_lost() end
+        why = tostring(why)
+        Cast.note = Skills.name(item.id) .. ": " .. why
+        if in_ms then
+            early_lost()
+        elseif not passing(why) then
+            lost[item.id] = now + LOST_MS
+            Ways.failed(item.id, of, way, list, why, PATIENCE)
+        end
         return false
     end
     Cast.note = nil
     Cast.last_at = now
-    waiting = { id = item.id, key = key, ticket = answer.ticket, seq = seq, at = now, till = now + START_MS, uses = Skills.uses(item.id), hold = item.hold, self = item.on == "me", early = in_ms and now + in_ms or nil }
+    local hold = item.hold or Skills.is(item.id, "Channel") and CHANNEL_S or nil
+    waiting = {
+        id = item.id, key = key, vk = way.vk, ticket = answer.ticket, seq = seq, at = now, till = now + START_MS, uses = Skills.uses(item.id), hold = hold, self = way.me == true, loads = loads,
+        early = in_ms and now + in_ms or nil, way = way, list = list, of = of,
+    }
     return true
 end
 
 function Cast.reset()
     Cast.let_go()
     Invoke.reset()
-    if waiting and not waiting.invoked then release(waiting.key) end
+    if waiting and not waiting.invoked then release(waiting) end
     waiting, swing, swap, Cast.last = nil, nil, nil, nil
-    lost, swap_banned = {}, {}
+    lost, swap_banned, misses = {}, {}, {}
     Cast.foreign, Cast.note = nil, nil
 end
 

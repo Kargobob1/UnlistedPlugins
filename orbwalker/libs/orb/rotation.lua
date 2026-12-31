@@ -47,7 +47,7 @@ function Rotation.items()
     end
     local out = {}
     for _, skill in ipairs(Skills.bar()) do
-        local on_me = Skills.targets(skill.id, "ANYWHERE_SELF_TARGET")
+        local on_me = Skills.targets(skill.id, "ANYWHERE_SELF_TARGET") and not skill.is.CrossbowAmmoSkill
         local hold = skill.is.Channel and 1.5 or nil
         out[skill.id] = { id = skill.id, on = on_me and "me" or "enemy", range = skill.is.Melee and MELEE_RANGE or FAR_RANGE, hold = hold }
     end

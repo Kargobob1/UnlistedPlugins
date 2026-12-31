@@ -83,6 +83,15 @@ function Targets.locked()
     return locked
 end
 
+function Targets.hovered()
+    local e = core.object_manager.get_hovered_entity()
+    local id = e and e:get_id()
+    for _, row in ipairs(id and around or {}) do
+        if row.id == id then return true end
+    end
+    return false
+end
+
 function Targets.toggle_lock()
     local cursor, before = core.input.get_cursor_world(), Targets.locked()
     local hovered = core.object_manager.get_hovered_entity()
