@@ -26,10 +26,16 @@ function Watch:solved(kind, text)
 end
 
 function Watch:failing(now, what)
+    if not self.open.failing then self.failing_since = now end
     self.open.failing, self.failing_at = now, what
     if self.told and now - self.told < AGAIN then return end
     self.told = now
     self.raise("warning", "failing", ("Keeps failing: %s"):format(what))
+end
+
+function Watch:trouble(now)
+    if self.open.stuck then return self.spot and self.spot.at or now end
+    return self.open.failing and (self.failing_since or now) or nil
 end
 
 function Watch:gets_on() self.open.failing, self.failing_at = nil, nil end

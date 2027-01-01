@@ -1,4 +1,4 @@
-local Link = { VERSION = "1.0.3" }
+local Link = { VERSION = "1.1.2" }
 Link.__index = Link
 
 local OUT, IN = "to-program.json", "to-plugin.json"

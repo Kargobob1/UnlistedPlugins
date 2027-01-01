@@ -4,6 +4,7 @@ local Orders = require("remote.orders")
 local Page = require("remote.page")
 local Pilot = require("remote.pilot")
 local Program = require("remote.program")
+local Record = require("remote.record")
 local Watch = require("remote.watch")
 
 local LOOK_EVERY = 500
@@ -19,24 +20,24 @@ local set = {
     deaths = core.ui.slider_int{ id = "deaths", label = "Warn after deaths within 15 minutes (0 = never)", panel = "ExRemote", default = 3, min = 0, max = 10 },
 }
 
-local session = core.util.fnv1a(os.time() .. "/" .. core.get_update_time())
+local session, began = core.util.fnv1a(os.time() .. "/" .. core.get_update_time()), os.time()
 local name = core.storage.get("character")
 local news, number, log = {}, 0, {}
 local bot, was_running, wanted, back_at, reloaded = nil, false, false, nil, nil
 local waiting
-local me = {}
+local me, player = {}, nil
 local looked = -math.huge
 
 local function raise(level, kind, text)
     number += 1
-    news[#news + 1] = { n = number, level = level, kind = kind, text = text }
+    news[#news + 1] = { n = number, at = os.time(), level = level, kind = kind, text = text }
     if #news > KEEP then table.remove(news, 1) end
     table.insert(log, 1, { at = os.time(), level = level, text = text })
     if #log > KEEP then table.remove(log) end
     core.log("ExRemote: " .. text)
 end
 
-local link, watch, login = Link.new(session), Watch.new(raise), Login.new(raise)
+local link, watch, login, record = Link.new(session), Watch.new(raise), Login.new(raise), Record.new()
 local orders = Orders.new({
     bot = function() return bot end,
     key = function() return set.key:get() end,
@@ -49,9 +50,11 @@ local orders = Orders.new({
 
 local function read_player(stage)
     local p = (stage == core.stage.IN_GAME or stage == core.stage.ESCAPE_MENU) and core.object_manager.get_local_player() or nil
-    if not p or not p:is_valid() then me = { name = me.name, level = me.level } return end
+    if not p or not p:is_valid() then me, player = { name = me.name, level = me.level }, nil return end
     local at, area = p:get_position(), core.object_manager.get_current_area()
     me = { name = p:get_name() or me.name, level = p:get_level() or me.level, life = p:get_health_percent(), area = area and area:get_name() or nil, x = at and at.x, y = at and at.y }
+    if area then me.area_id, me.camp, me.instance = area:get_id(), area:is_town() == true or area:is_hideout() == true, area:get_instance_id() end
+    player = p
     if me.name and me.name ~= name then
         name = me.name
         core.storage.set("character", name)
@@ -92,6 +95,7 @@ local function report()
         bot = bot and { running = bot.running, status = bot.status, task = bot.task, events = events } or nil,
         wanted = wanted, auto = set.auto:get(), login = login.text, problem = next(watch.open) ~= nil or login.failed ~= nil,
         focus = login.need_focus and (login.forced and "now" or "auto") or orders.need_focus and "now" or nil,
+        began = began, rec = core.http.json_array(record:batch()),
         news = core.http.json_array(table.clone(news)), done = core.http.json_array(table.clone(orders.done)),
     }
 end
@@ -103,6 +107,7 @@ function on_tick(stage)
         read_player(stage)
         follow_bot(stage, now)
         watch:look({ now = now, stage = stage, x = me.x, y = me.y, area = me.area, bot = bot, wanted = wanted, stuck_ms = set.stuck:get() * 60000, area_ms = set.area:get() * 60000 })
+        record:look({ now = now, stage = stage, me = me, player = player, bot = bot, wanted = wanted, trouble = watch:trouble(now) })
         if login:step({ now = now, stage = stage, auto = set.auto:get(), wanted = wanted, name = name, bot = bot, front = link.info and link.info.front }) then
             raise("good", "login", "Logged back in")
             back_at = wanted and now or nil
@@ -118,6 +123,7 @@ function on_tick(stage)
     orders:step(now)
     link:step(now, report, function(answer)
         while news[1] and news[1].n <= (tonumber(answer.news) or 0) do table.remove(news, 1) end
+        record:sent(tonumber(answer.rec) or 0)
         local got = {}
         for _, id in ipairs(answer.done or {}) do got[id] = true end
         for i = #orders.done, 1, -1 do if got[orders.done[i].id] then table.remove(orders.done, i) end end
@@ -125,8 +131,16 @@ function on_tick(stage)
     end)
 end
 
-function on_area_change() watch:area(core.get_update_time()) end
-function on_death() watch:died(core.get_update_time(), set.deaths:get(), me.area) end
+function on_area_change()
+    watch:area(core.get_update_time())
+    record:entered()
+end
+function on_death()
+    watch:died(core.get_update_time(), set.deaths:get(), me.area)
+    record:died(core.get_update_time())
+end
+function on_inventory_changed(place) record:bag_changed(place, core.get_update_time()) end
+function on_item_picked_up(info) record:found(info, core.get_update_time()) end
 function on_level_up(level) raise("info", "level", "Level " .. level) end
 function on_unload() orders:release() end
 

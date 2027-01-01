@@ -1,6 +1,6 @@
 id = "exremote"
 name = "ExRemote"
-version = "1.0.3"
+version = "1.1.2"
 author = "Kargobob1"
 description = "Watch and control your bot from your phone: a web page, Telegram and Discord. Warns you when it is stuck or logged out, and logs back in by itself."
 icon = "message-circle"
