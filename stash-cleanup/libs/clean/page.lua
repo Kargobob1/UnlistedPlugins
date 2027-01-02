@@ -33,7 +33,7 @@ local function what(S, cfg)
                 cfg.kinds[k.id] = v
                 S.save()
             end
-        end, { min = 260, gap = 4 })
+        end, { min = 200, gap = 10 })
     end)
 end
 
@@ -49,7 +49,7 @@ local function limits(S, cfg)
                 S.save()
             end
         end)
-        number(cfg, S, "base_ilvl", "Keep normal bases from item level", { min = 1, max = 100 })
+        number(cfg, S, "base_ilvl", "Keep bases from item level", { min = 1, max = 100 })
         number(cfg, S, "waystone_tier", "Sell waystones below tier", { min = 1, max = 17 })
         toggle(cfg, S, "cut_gems", "Sell cut gems without a price")
         toggle(cfg, S, "bag", "Clean the bag too")

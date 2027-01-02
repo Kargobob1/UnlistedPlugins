@@ -1,4 +1,5 @@
 local Kinds = require("clean.kinds")
+local Locks = require("locks")
 local Seller = {}
 
 local ANSWER_MS, TRIES = 2000, 3
@@ -42,11 +43,11 @@ local function find_vendor(bad)
     return best
 end
 
-function Seller.start(rows, now)
+function Seller.start(rows, now, locks)
     local items, why = bag()
     if not items then return nil, "Your bag could not be read: " .. tostring(why) end
     if not find_vendor({}) then return nil, "No vendor nearby. Go to a town and stand near the stash" end
-    local job = { todo = {}, mine = {}, took = {}, phase = "fetch", sold = 0, planned = #rows, left = {}, bad = {}, next_at = now, since = now, gold = core.town.get_gold() }
+    local job = { locks = locks, todo = {}, mine = {}, took = {}, phase = "fetch", sold = 0, planned = #rows, left = {}, bad = {}, next_at = now, since = now, gold = core.town.get_gold() }
     local own = count(items)
     for _, r in ipairs(rows) do
         if not r.record then
@@ -71,8 +72,9 @@ end
 local function from_list(job, keys)
     local items = bag()
     if not items then return nil end
-    local seen, out = {}, {}
-    for _, it in ipairs(items) do
+    local seen, out, order = {}, {}, {}
+    for pass = 1, 2 do for _, it in ipairs(items) do if Locks.holds(job.locks, it) == (pass == 1) then order[#order + 1] = it end end end
+    for _, it in ipairs(order) do
         local k = Kinds.key(it)
         if keys[k] and not it.locked_in_place then
             seen[k] = (seen[k] or 0) + 1
@@ -177,7 +179,7 @@ end
 
 local function next_vendor(job, now, why)
     if job.npc then job.bad[job.npc] = true end
-    core.log("Stash Cleanup: vendor given up: " .. why)
+    core.log("ExStash: vendor given up: " .. why)
     job.npc, job.since, job.opened_at = nil, now, nil
 end
 

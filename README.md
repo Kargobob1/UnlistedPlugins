@@ -6,7 +6,7 @@
 | [ExEvade](evade/README.md) | Walks or rolls your character out of attacks, by hand or together with a bot |
 | [ExOrb](orbwalker/README.md) | Orbwalker that fights with rotations written in Lua, by hand or together with Pinguu-Pilot |
 | [ExRemote](exremote/README.md) | Shows and controls your bot from your phone or another PC, warns you by Telegram or Discord and logs back in by itself |
-| [Stash Cleanup](stash-cleanup/README.md) | Finds the worthless items in your stash and sells them to a vendor |
+| [ExStash](stash-cleanup/README.md) | Tidies up your whole stash with one button, names the tabs, and sells worthless items to a vendor |
 
 ## Install
 

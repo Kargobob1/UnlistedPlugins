@@ -1,5 +1,6 @@
 local Kinds = require("clean.kinds")
 local Value = require("clean.value")
+local Locks = require("locks")
 local Scan = {}
 
 local PER_TICK = 8
@@ -21,8 +22,8 @@ function Scan.tabs()
     return out
 end
 
-function Scan.start(cfg, now, rest)
-    return { cfg = cfg, rest = table.clone(rest), at = now, items = {}, missed = {}, queue = nil, next = 1, done = false, asked = {}, skip = {}, moved_at = now, waiting = 0, total = 0 }
+function Scan.start(cfg, now, rest, locks)
+    return { cfg = cfg, locks = locks, rest = table.clone(rest), at = now, items = {}, missed = {}, queue = nil, next = 1, done = false, asked = {}, skip = {}, moved_at = now, waiting = 0, total = 0 }
 end
 
 local function add(job, item, tab, always)
@@ -66,8 +67,9 @@ function Scan.step(job, now)
         for _, item in ipairs(core.inventory.get_items("main", { details = true }) or {}) do
             local key = Kinds.key(item)
             local left = (job.rest[key] or 0) > 0
-            if left then job.rest[key] -= 1 end
-            if left or job.cfg.bag then add(job, item, nil, left) end
+            local locked = Locks.holds(job.locks, item)
+            if left and not locked then job.rest[key] -= 1 end
+            if (left or job.cfg.bag) and not locked then add(job, item, nil, left) end
         end
         job.total = #job.queue
         return "wait", "Checking " .. job.total .. " items"

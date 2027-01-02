@@ -3,8 +3,10 @@ local Page = require("clean.page")
 local Scan = require("clean.scan")
 local Seller = require("clean.seller")
 local Value = require("clean.value")
+local Board = require("sort.page")
+local Tidy = require("sort.tidy")
 
-local LEASE = { priority = 10, ttl_ms = 3000, reason = "Stash Cleanup is selling" }
+local LEASE = { priority = 10, ttl_ms = 3000, reason = "ExStash is selling" }
 
 local cfg = { kinds = {}, min_ex = 1, strict = 2, base_ilvl = 80, waystone_tier = 5, cut_gems = false, bag = false, auto = false, delay = 200 }
 for _, k in ipairs(Kinds.list) do cfg.kinds[k.id] = k.on == true end
@@ -21,6 +23,8 @@ if type(protected) ~= "table" then protected = {} end
 local rest = core.storage.get("rest")
 if type(rest) ~= "table" then rest = {} end
 
+local T = Tidy.new()
+
 local S = { phase = "idle", text = "Choose what to clean, then press Check", tone = "info", rows = nil, missed = {}, left = {}, forced = {} }
 local scan, seller = nil, nil
 local opened_at, open_since = nil, nil
@@ -29,7 +33,7 @@ local function finish(phase, tone, text)
     if S.phase == "scanning" or S.phase == "selling" then core.actor.release() end
     scan, seller, opened_at, open_since = nil, nil, nil, nil
     S.phase, S.tone, S.text = phase, tone, text
-    core.log("Stash Cleanup: " .. text)
+    core.log("ExStash: " .. text)
 end
 
 function S.will_sell(row)
@@ -59,20 +63,24 @@ end
 
 function S.check()
     if S.phase == "scanning" or S.phase == "selling" then return end
+    if T.job then
+        S.tone, S.text = "warning", "Your stash is being tidied up, wait until that is done"
+        return
+    end
     local any_kind = false
     for _, on in pairs(cfg.kinds) do any_kind = any_kind or on end
     S.rows, S.left, S.missed, S.forced = nil, {}, {}, {}
     if not any_kind then return finish("idle", "warning", "Choose at least one kind of item") end
-    scan = Scan.start(cfg, core.get_update_time(), rest)
+    scan = Scan.start(cfg, core.get_update_time(), rest, T.locks)
     S.phase, S.tone, S.text = "scanning", "info", "Starting"
 end
 
 function S.sell()
-    if S.phase ~= "ready" then return end
+    if S.phase ~= "ready" or T.job then return end
     local rows = {}
     for _, r in ipairs(S.rows) do if S.will_sell(r) then rows[#rows + 1] = r end end
     if #rows == 0 then return end
-    local job, why = Seller.start(rows, core.get_update_time())
+    local job, why = Seller.start(rows, core.get_update_time(), T.locks)
     if not job then
         S.tone, S.text = "warning", tostring(why)
         return
@@ -146,10 +154,16 @@ end
 function on_tick(stage)
     local now = core.get_update_time()
     if stage ~= core.stage.IN_GAME then
-        if stage ~= core.stage.ESCAPE_MENU then S.stop("Left the game") end
+        if stage ~= core.stage.ESCAPE_MENU then
+            S.stop("Left the game")
+            T.abort("Left the game")
+        end
         return
     end
-    if not scan and not seller then return end
+    if not scan and not seller then
+        if T.job and S.phase == "ready" then S.rows, S.phase, S.tone, S.text = nil, "idle", "info", "Your stash was tidied up, press Check again" end
+        return T.tick(now)
+    end
     if core.input.get_state().paused then return S.stop("Stopped by the panic key") end
     local claim, why = core.actor.claim(LEASE)
     if not claim and tostring(why):find("^owned_by") then return S.stop("Another plugin controls the character (" .. tostring(why):sub(11) .. "). Stop it first") end
@@ -162,21 +176,31 @@ end
 
 function on_area_change()
     S.stop("The area changed")
+    T.abort("The area changed")
 end
 
 function on_unload()
     if seller then pcall(keep_rest) end
-    if scan or seller then pcall(core.actor.release) end
+    if scan or seller or T.job then pcall(core.actor.release) end
 end
 
-local panel = core.hud.panel{ id = "stash-cleanup", title = "Stash Cleanup", x = 24, y = 320, width = 240 }
+local panel = core.hud.panel{ id = "stash-cleanup", title = "ExStash", x = 24, y = 320, width = 240 }
 
 function on_render()
+    if T.job then
+        panel:text(T.job.text)
+        if T.job.first > 0 then panel:meter("In place", Board.share(T.job), { text = math.floor(Board.share(T.job) * 100) .. "%" }) end
+        return
+    end
     if S.phase ~= "scanning" and S.phase ~= "selling" then return end
     if S.phase == "selling" then panel:value("Sold", (S.done or 0) .. " / " .. (S.planned or 0)) end
     panel:text(S.text)
 end
 
+local view = 1
+
 function on_workspace()
-    Page.draw(S, cfg)
+    local changed, v = core.ui.kit.tabs("side", { "Tidy up", "Locked places", "Sell junk" }, view)
+    if changed then view = v end
+    if view == 1 then Board.draw(T, S.phase == "scanning" or S.phase == "selling") elseif view == 2 then Board.bag(T) else Page.draw(S, cfg) end
 end
